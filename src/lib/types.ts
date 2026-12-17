@@ -51,3 +51,46 @@ export interface ProgramData {
   slots: Slot[];
   splits: Split[];
 }
+
+/** What to do next time with this exercise. */
+export type Result = 'stay' | 'add' | 'reduce';
+
+/**
+ * One exercise done in a workout: one entry for all its sets ("3 × 10 @ 60 kg"). At most one per slot and workout.
+ * It keeps its own copy of the names, so history still reads right after the program changes.
+ */
+export interface ExerciseLog {
+  slotId: string;
+  slotName: string;
+  /** One of the slot's exercises: the split's preferred one, or another picked on the day. */
+  exerciseId: string;
+  exerciseName: string;
+  /** Free text: "60 kg", "stack 7", "2 × 20 kg + bar", or empty. */
+  weight: string;
+  reps: number;
+  sets: number;
+  result: Result;
+}
+
+/**
+ * open: in progress (at most one at a time). finished: done, explicitly. skipped: the whole split was skipped; it
+ * still advances the rotation.
+ */
+export type WorkoutStatus = 'open' | 'finished' | 'skipped';
+
+/** One training day: a split done (or skipped) on a date. */
+export interface Workout {
+  id: string;
+  /** Local calendar date, YYYY-MM-DD. Today by default, editable. */
+  date: string;
+  /** When it was started or skipped (ms since epoch): orders workouts on the same date. */
+  created: number;
+  splitId: string;
+  /** Copies taken at the start: letters change when splits are reordered. */
+  splitLetter: string;
+  splitDescription: string;
+  status: WorkoutStatus;
+  logs: ExerciseLog[];
+  /** Slots skipped in this workout. Finishing adds every slot that was neither logged nor skipped. */
+  skippedSlots: string[];
+}

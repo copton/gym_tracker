@@ -1,6 +1,6 @@
 ---
 name: run-gym-tracker
-description: Run, start, drive and screenshot the gym_tracker web app (Svelte PWA). Use when asked to run the app, try a UI change in a real browser, take a screenshot of the Program tree or a sheet, import a program file, or check that the program model / import format works end to end.
+description: Run, start, drive and screenshot the gym_tracker web app (Svelte PWA). Use when asked to run the app, try a UI change in a real browser, take a screenshot of the Program tree, a workout or a sheet, import a program or workouts file, or check that the program/workout model or import formats work end to end.
 ---
 
 gym_tracker is a phone web app (Svelte 5 + Vite) that stores everything in the browser's IndexedDB. An agent drives it
@@ -63,8 +63,9 @@ Each line is a command followed by one argument: the rest of the line, no quotin
 
 | command | what it does |
 |---|---|
-| `import <file>` | More → Import (accepts the confirm dialog), then back to the Program tab |
-| `nav [#program\|#more]` | open the app or a tab |
+| `import <file>` | More → Program data → Import (accepts the confirm dialog), then the Program tab |
+| `import-workouts <file>` | More → Workouts → Import, then the Workout tab |
+| `nav [#workout\|#program\|#more]` | open the app or a tab (same-document hash change, not a reload: use `eval location.reload()` to test persistence) |
 | `rows` | print the Program tree: indentation = depth, `1b` position, `★` preferred exercise, `— sub line` |
 | `tap <A / B / C>` | open the sheet of a tree row by label path, e.g. `Split B / Row / Cable` or `Unused / Calves` |
 | `click <selector>` | Playwright selector: `text=Expand all`, `button:has-text("Rename")` |
@@ -101,9 +102,14 @@ Same as CI ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)).
 
 - **The program lives in the browser profile.** The driver's profile is fresh every run: empty program, nothing
   shared with your own browser. Always `import` first.
-- **Changing the stored format bumps `DB_VERSION`** in `src/lib/db.ts`, which wipes the stored program on next load
-  (there is no production data yet). Raising the file `VERSION` in `program.ts` means old exports no longer import:
-  migrate them (`sample-program.json` too).
+- **Adding a store bumps `DB_VERSION`** in `src/lib/db.ts`; the upgrade creates missing stores and keeps the rest.
+  Stored records are checked on load, so a changed format shows an error screen with a delete button. Raising the file
+  `VERSION` in `program.ts` (or `WORKOUTS_VERSION` in `workout.ts`) means old exports no longer import: migrate them
+  (`sample-program.json` too).
+- **The Workout tab is the start page**, and `import` ends on the Program tab: `nav #workout` before driving a workout.
+  Workout rows are `.plan .slot` buttons (`click .plan .slot:has-text("Row")`); in the log sheet, `button:has-text("Add")`
+  also matches the "↑ Add" result button, so target `.sheet form.row button[type=submit]` to add an exercise.
+- **Saving is async.** Right after a click that saves, `text` may show the old state: `eval new Promise(r => setTimeout(r, 200))` first.
 - **Tree rows are hard to target with CSS:** labels repeat ("Cable" in several slots, a slot in several splits), and
   `:has-text("Row")` also matches "upright rows". Use `tap` with a label path.
 - **The sheet covers the tree.** `press Escape` (or `click text=Done`) before tapping the next row.

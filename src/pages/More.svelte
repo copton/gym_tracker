@@ -2,11 +2,13 @@
   import { allExercises, emptyProgram, programFromJson, programToJson } from '../lib/program';
   import { saveFile } from '../lib/share';
   import { isPersisted } from '../lib/storage';
-  import { commit, store } from '../lib/store.svelte';
+  import { commit, replaceWorkouts, store } from '../lib/store.svelte';
   import { flash } from '../lib/toast.svelte';
-  import type { ProgramData } from '../lib/types';
+  import type { ProgramData, Workout } from '../lib/types';
+  import { workoutsFromJson, workoutsToJson } from '../lib/workout';
 
   let fileInput: HTMLInputElement;
+  let workoutsInput: HTMLInputElement;
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const describe = (d: ProgramData) =>
@@ -41,6 +43,39 @@
     if (await commit((d) => Object.assign(d, emptyProgram()))) flash('Program deleted.');
   }
 
+  const describeWorkouts = (list: Workout[]) => {
+    const logs = list.reduce((n, w) => n + w.logs.length, 0);
+    return `${plural(list.length, 'workout')}, ${plural(logs, 'logged exercise')}`;
+  };
+  const workoutCounts = $derived(describeWorkouts(store.workouts));
+
+  async function exportWorkouts() {
+    const stamp = new Date().toISOString().slice(0, 10);
+    await saveFile(`gym-workouts-${stamp}.json`, workoutsToJson($state.snapshot(store.workouts)), 'application/json');
+  }
+
+  async function importWorkouts(ev: Event) {
+    const input = ev.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    let list;
+    try {
+      list = workoutsFromJson(await file.text());
+    } catch (e) {
+      flash(`Import failed: ${(e as Error).message}`, true);
+      return;
+    }
+    const what = describeWorkouts(list);
+    if (store.workouts.length && !confirm(`Replace all workouts (${workoutCounts}) with the file (${what})?`)) return;
+    if (await replaceWorkouts(list)) flash(`Imported ${what}.`);
+  }
+
+  async function clearWorkouts() {
+    if (!confirm(`Delete all workouts (${workoutCounts})? Export them first if you want to keep them.`)) return;
+    if (await replaceWorkouts([])) flash('Workouts deleted.');
+  }
+
   const built = new Date(__BUILD_TIME__).toLocaleString();
   const standalone = matchMedia('(display-mode: standalone)').matches;
   let persisted: boolean | null = $state(null);
@@ -55,9 +90,23 @@
     <button type="button" class="secondary" onclick={() => fileInput.click()}>Import</button>
     <input bind:this={fileInput} type="file" accept=".json,application/json" hidden onchange={importProgram} />
   </div>
-  <p class="hint">Importing replaces the whole program.</p>
+  <p class="hint">Importing replaces the whole program. Workouts are not touched.</p>
   <div class="row">
     <button type="button" class="secondary danger" disabled={isEmpty} onclick={clearProgram}>Delete program</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Workouts</h2>
+  <p class="hint">Everything logged: {workoutCounts}. A separate file from the program.</p>
+  <div class="row">
+    <button type="button" class="primary" disabled={!store.workouts.length} onclick={exportWorkouts}>Export</button>
+    <button type="button" class="secondary" onclick={() => workoutsInput.click()}>Import</button>
+    <input bind:this={workoutsInput} type="file" accept=".json,application/json" hidden onchange={importWorkouts} />
+  </div>
+  <p class="hint">Importing replaces all workouts. The program is not touched.</p>
+  <div class="row">
+    <button type="button" class="secondary danger" disabled={!store.workouts.length} onclick={clearWorkouts}>Delete workouts</button>
   </div>
 </section>
 

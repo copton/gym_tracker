@@ -1,14 +1,25 @@
 import { emptyProgram, FORMAT, programFromJson, VERSION } from './program';
-import type { ProgramData } from './types';
+import type { ProgramData, Workout } from './types';
+import { checkWorkouts } from './workout';
 
 const DB_NAME = 'gym_tracker';
 /**
- * Bump to change the stored data format. There is no production data yet, so an upgrade simply
- * deletes all stores and starts empty. Write a real migration once data must be preserved.
+ * Bump to add a store. An upgrade creates the missing stores and keeps the others: records are checked when loaded,
+ * so data in an outdated format shows up as an error (with a way to delete it) instead of breaking the screens.
+ * Write a real migration once data must be preserved across a format change.
  */
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const PROGRAM = 'program';
 const PROGRAM_KEY = 'current';
+/** One record per workout, keyed by its id. */
+const WORKOUTS = 'workouts';
+
+/** Stored data that does not match this app version. */
+export class StoredDataError extends Error {
+  constructor(readonly what: 'program' | 'workouts', message: string) {
+    super(`The stored ${what} does not match this app version (${message})`);
+  }
+}
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -17,8 +28,8 @@ function openDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      for (const name of [...db.objectStoreNames]) db.deleteObjectStore(name);
-      db.createObjectStore(PROGRAM);
+      if (!db.objectStoreNames.contains(PROGRAM)) db.createObjectStore(PROGRAM);
+      if (!db.objectStoreNames.contains(WORKOUTS)) db.createObjectStore(WORKOUTS, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -48,10 +59,36 @@ export async function loadProgram(): Promise<ProgramData> {
   try {
     return programFromJson(JSON.stringify({ format: FORMAT, version: VERSION, ...raw }));
   } catch (e) {
-    throw new Error(`The stored program does not match this app version (${(e as Error).message})`);
+    throw new StoredDataError('program', (e as Error).message);
   }
 }
 
 export async function storeProgram(data: ProgramData): Promise<void> {
   await tx(PROGRAM, 'readwrite', (s) => s.put(data, PROGRAM_KEY));
+}
+
+export async function loadWorkouts(): Promise<Workout[]> {
+  const raw = await tx(WORKOUTS, 'readonly', (s) => s.getAll());
+  try {
+    return checkWorkouts(raw);
+  } catch (e) {
+    throw new StoredDataError('workouts', (e as Error).message);
+  }
+}
+
+export async function storeWorkout(w: Workout): Promise<void> {
+  await tx(WORKOUTS, 'readwrite', (s) => s.put(w));
+}
+
+export async function deleteWorkout(id: string): Promise<void> {
+  await tx(WORKOUTS, 'readwrite', (s) => s.delete(id));
+}
+
+/** Replace all workouts at once (import, delete all): either everything is written or nothing. */
+export async function storeAllWorkouts(list: Workout[]): Promise<void> {
+  await tx(WORKOUTS, 'readwrite', (s) => {
+    s.clear();
+    for (const w of list) s.put(w);
+    return s.count();
+  });
 }

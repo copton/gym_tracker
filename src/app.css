@@ -244,3 +244,51 @@ button.block { display: block; width: 100%; margin-bottom: 12px; }
 .sheet .pref + .pref { margin-top: 8px; }
 .sheet .pref .t { flex: 0 0 3.5rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sheet .pref select { flex: 1 1 auto; min-width: 0; }
+
+/* workout */
+.desc { margin: 0; white-space: pre-line; }
+input.date { min-height: 40px; padding: 4px 8px; }
+.plan { padding: 10px 6px 6px 14px; }
+.plan .head { padding-right: 4px; margin-bottom: 2px; }
+.plan .slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px 6px 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-weight: 400;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+.plan .slot:active { background: var(--secondary); }
+.plan .slot .t { flex: 0 0 1.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan .slot .v { font-weight: 600; }
+.plan .slot .mark { flex: 0 0 1.2rem; text-align: center; font-weight: 700; color: var(--primary); }
+.plan .slot.logged .sub { color: var(--text); }
+.plan .slot.skipped .v { color: var(--muted); text-decoration: line-through; }
+.plan .slot.skipped .mark { color: var(--muted); }
+.entries .grow .v { margin-right: 0; }
+
+.sheet .details { margin: 6px 0 0; white-space: pre-line; }
+.sheet .last {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--secondary);
+}
+.sheet .last .field-label { margin: 0; }
+.sheet .last .hint { margin: 0; }
+.sheet .last .v { font-weight: 600; font-size: 1.05rem; }
+.field-row { display: flex; gap: 10px; margin-top: 12px; }
+.field-row .field { flex: 1 1 0; margin-top: 0; }
+.seg { display: flex; gap: 6px; }
+.seg button { flex: 1 1 0; padding: 10px 4px; background: var(--secondary); color: var(--text); }
+.seg button.on { background: var(--primary); color: var(--primary-text); }
+.field-row + .field { margin-top: 12px; }

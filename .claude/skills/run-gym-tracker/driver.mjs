@@ -54,19 +54,15 @@ async function findRow(path) {
 }
 
 const commands = {
-  /** nav [#hash]: open the app (or a tab: #program, #more). */
+  /** nav [#hash]: open the app (or a tab: #workout, #program, #more). */
   nav: async (hash = '') => {
     await page.goto(new URL(hash, BASE).href);
     await page.waitForSelector('nav, main, .card');
   },
-  /** import <file.json>: More → Import, replacing the program. */
-  import: async (file) => {
-    await page.goto(new URL('#more', BASE).href);
-    await page.setInputFiles('input[type=file]', resolve(file));
-    await page.waitForSelector('text=/Imported|Import failed/');
-    console.log(norm(await page.locator('text=/Imported|Import failed/').first().innerText()));
-    await page.goto(new URL('#program', BASE).href);
-  },
+  /** import <file.json>: More → Program data → Import, replacing the program. */
+  import: async (file) => importFile(0, file, '#program'),
+  /** import-workouts <file.json>: More → Workouts → Import, replacing all workouts. */
+  'import-workouts': async (file) => importFile(1, file, '#workout'),
   /** rows: print the Program tree (expand first to see everything). */
   rows: async () => {
     for (const r of await treeRows()) {
@@ -118,6 +114,15 @@ const commands = {
     process.exit(errors.length ? 1 : 0);
   },
 };
+
+/** Import through the nth file input on the More tab (0: program, 1: workouts), then open `then`. */
+async function importFile(nth, file, then) {
+  await page.goto(new URL('#more', BASE).href);
+  await page.locator('input[type=file]').nth(nth).setInputFiles(resolve(file));
+  await page.waitForSelector('text=/Imported|Import failed/');
+  console.log(norm(await page.locator('text=/Imported|Import failed/').first().innerText()));
+  await page.goto(new URL(then, BASE).href);
+}
 
 /** "selector -> value" */
 function pair(arg = '') {

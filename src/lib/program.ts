@@ -410,17 +410,19 @@ export function programFromJson(text: string): ProgramData {
   return { slots, splits };
 }
 
-function obj(v: unknown, at: string): Record<string, unknown> {
+// Checks for reading files and stored records: each throws an Error naming where the problem is.
+
+export function obj(v: unknown, at: string): Record<string, unknown> {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error(`${at}: expected an object.`);
   return v as Record<string, unknown>;
 }
 
-function arr(v: unknown, at: string): unknown[] {
+export function arr(v: unknown, at: string): unknown[] {
   if (!Array.isArray(v)) throw new Error(`${at}: expected a list.`);
   return v;
 }
 
-function str(v: unknown, at: string, required = false): string {
+export function str(v: unknown, at: string, required = false): string {
   if (typeof v !== 'string') throw new Error(`${at}: expected text.`);
   if (required && !v.trim()) throw new Error(`${at}: must not be empty.`);
   return v.trim();

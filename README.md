@@ -7,7 +7,7 @@ A small phone web app for tracking gym workouts.
 
 ## Concepts
 
-The **Program** tab shows everything as one tree that you can expand and collapse at every level:
+The **Program** tab shows the program as one tree that you can expand and collapse at every level:
 
 - **Split**: a training day, lettered A, B, C… by position, with a free-text description and an ordered list of supersets.
 - **Superset**: slots trained interleaved, in order. Usually two, any number allowed.
@@ -28,6 +28,27 @@ A slot with several exercises has an **Exercise per split** picker; an exercise 
 **Prefer in split …**. The preference moves with the slot within the program and is dropped when the slot leaves the
 split or the exercise is deleted or moved to another slot.
 Within a split, slots are labelled by superset and position: `1a`, `1b`, `2a`, …
+
+## Workouts
+
+The **Workout** tab is where you train. The app suggests the next split: the one after your last workout's split,
+wrapping around from the last split to A (A if there is no workout yet, or if that split has been deleted).
+**Start** opens a workout dated today (the date can be changed). **Skip** saves the split as skipped and moves on
+to the next one, so to do a different split, skip until it comes up. Undo is offered right after a skip.
+
+In a workout, the split's slots are listed by superset. Tap one, in any order, to log it:
+
+- **Exercise**: the split's preferred one (★); pick another exercise of the slot, or add a new exercise to the slot
+  on the spot (it goes into the program) when the equipment is busy or you want to try something new.
+- **Last time**: weight, reps × sets and result of the most recent finished log of that same exercise, from any split,
+  with its date and how many days ago that was. Weight, sets and reps start filled in from it.
+- **Weight** (free text: "60 kg", "stack 7", …), **reps** and **sets** (whole numbers, at least 1), all three needed
+  to log, and the **result**, i.e.
+  what to do next time: *stay* (the default), *add* or *reduce*.
+
+A slot or a whole superset can be skipped. **Finish workout** ends it: slots neither logged nor skipped count as
+skipped. **Discard workout** deletes it, and its split is next again. One workout is open at a time, and there can be
+several per day. Logs keep their own copy of slot and exercise names, so they read right after the program changes.
 
 ## Program file
 
@@ -54,6 +75,33 @@ A slot in a superset is either `{ "slotId": …, "exerciseId": … }` (the exerc
   ]
 }
 ```
+
+## Workouts file
+
+**More → Workouts → Export / Import** saves or replaces all workouts. It is a separate file from the program:
+importing a program never touches the workouts, and the other way round.
+
+```json
+{
+  "format": "gym_tracker/workouts",
+  "version": 1,
+  "workouts": [
+    {
+      "id": "…", "date": "2026-12-17", "created": 1797540000000,
+      "splitId": "…", "splitLetter": "A", "splitDescription": "Legs",
+      "status": "finished",
+      "logs": [
+        { "slotId": "quads", "slotName": "Squat / quads", "exerciseId": "leg-press", "exerciseName": "Leg press",
+          "weight": "60 kg", "reps": 10, "sets": 3, "result": "add" }
+      ],
+      "skippedSlots": ["row"]
+    }
+  ]
+}
+```
+
+`status` is `open` (in progress; at most one), `finished` or `skipped` (the whole split). `created` orders workouts
+on the same date.
 
 ## Develop
 
