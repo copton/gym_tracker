@@ -14,7 +14,8 @@ The **Program** tab shows everything as one tree that you can expand and collaps
 - **Slot**: what the program says to train, e.g. *Squat / quads*. On the day you do any one of its exercises
   (the leg press is busy → hack squat). A slot can be in several splits, but only once per split.
 - **Exercise**: a concrete exercise, e.g. *Hack squat*, with free-text details (seat position, machine number, …).
-  It belongs to exactly one slot. Progressive overload is tracked per exercise. Names are unique across all slots.
+  It belongs to exactly one slot. Progressive overload is tracked per exercise. Names only need to be unique within
+  their slot, so both *Row* and *Fly* can have a *Cable*.
 
 The **Unused** bucket at the bottom holds slots that are in no split. *Remove from superset* puts a slot there
 (if no other split has it) without losing it; deleting a split or superset leaves its slots there too.

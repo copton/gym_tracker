@@ -171,7 +171,9 @@
         return groups;
       }
       case 'exercise': {
-        const slots = P.byName(d.slots).map((s) => ({ value: s.id, label: s.name, disabled: s.exercises.some((e) => e.id === n.exerciseId) }));
+        const { exercise } = P.getExercise(d, n.exerciseId);
+        // Not its own slot, nor one that already has an exercise of that name.
+        const slots = P.byName(d.slots).map((s) => ({ value: s.id, label: s.name, disabled: P.nameTaken(s.exercises, exercise.name) }));
         return [{ label: 'Slots', options: slots }];
       }
       default:

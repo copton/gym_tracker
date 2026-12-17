@@ -165,11 +165,12 @@ describe('supersets and splits', () => {
 });
 
 describe('exercises', () => {
-  it('are created in a slot with a name unique across all slots', () => {
+  it('are created in a slot with a name unique within that slot', () => {
     const d = sample();
-    expect(() => createExercise(d, 'calves', 'leg PRESS')).toThrow(/already an exercise/);
+    expect(() => createExercise(d, 'quads', 'leg PRESS')).toThrow(/already an exercise called “leg PRESS” in “Squat \/ quads”/);
+    expect(createExercise(d, 'calves', 'Leg press').name).toBe('Leg press'); // same name, other slot: fine
     expect(createExercise(d, 'calves', ' Seated calf raise ', ' slow ')).toMatchObject({ name: 'Seated calf raise', details: 'slow' });
-    expect(names(d.slots[2].exercises)).toEqual(['Calf raise', 'Seated calf raise']);
+    expect(names(d.slots[2].exercises)).toEqual(['Calf raise', 'Leg press', 'Seated calf raise']);
   });
 
   it('move to another slot and reorder within it', () => {
@@ -178,6 +179,13 @@ describe('exercises', () => {
     expect(exercisesOf(d)).toEqual([['hs'], ['bp'], ['cr', 'lp']]);
     stepExercise(d, 'lp', -1);
     expect(exercisesOf(d)).toEqual([['hs'], ['bp'], ['lp', 'cr']]);
+  });
+
+  it('cannot move into a slot that has an exercise of the same name', () => {
+    const d = sample();
+    createExercise(d, 'chest', 'Hack squat');
+    expect(() => moveExercise(d, 'hs', 'chest')).toThrow(/“Chest press” already has an exercise called “Hack squat”/);
+    expect(exercisesOf(d)[0]).toEqual(['lp', 'hs']);
   });
 
   it('delete', () => {
@@ -189,6 +197,8 @@ describe('exercises', () => {
   it('validates edits before changing anything', () => {
     const d = sample();
     expect(() => updateExercise(d, 'lp', 'hack SQUAT', 'x')).toThrow(/already an exercise/);
+    updateExercise(d, 'bp', 'hack SQUAT', ''); // other slot: fine
+    expect(d.slots[1].exercises[0].name).toBe('hack SQUAT');
     expect(d.slots[0].exercises[0]).toEqual({ id: 'lp', name: 'Leg press', details: 'Seat 5' });
     updateExercise(d, 'lp', 'leg press', ' Seat 6 ');
     expect(d.slots[0].exercises[0]).toEqual({ id: 'lp', name: 'leg press', details: 'Seat 6' });
@@ -231,7 +241,8 @@ describe('import / export', () => {
     expect(edit((j) => (j.splits[0].supersets[0].slotIds[1] = 'nope'))).toThrow(/split A 1b: unknown slot/);
     expect(edit((j) => (j.splits[0].supersets[0].slotIds[1] = 'quads'))).toThrow(/already in this split/);
     expect(edit((j) => (j.slots[2].exercises[0].id = 'lp'))).toThrow(/Duplicate exercise id/);
-    expect(edit((j) => (j.slots[1].exercises[0].name = 'LEG press'))).toThrow(/Duplicate exercise name/);
+    expect(edit((j) => (j.slots[0].exercises[1].name = 'LEG press'))).toThrow(/Duplicate exercise name “LEG press” in slot “Squat \/ quads”/);
+    expect(edit((j) => (j.slots[1].exercises[0].name = 'Leg press'))).not.toThrow();
     expect(edit((j) => (j.slots[1].name = 'squat / QUADS'))).toThrow(/Duplicate slot name/);
     expect(edit((j) => (j.splits[1].id = 'A'))).toThrow(/duplicate id “A”/);
     expect(edit((j) => delete j.slots[0].exercises)).toThrow(/slots\[0\]\.exercises: expected a list/);

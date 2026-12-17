@@ -226,14 +226,14 @@ export function placeSlot(data: ProgramData, slotId: string, from: string | null
 
 export function createExercise(data: ProgramData, slotId: string, name: string, details = ''): Exercise {
   const slot = getSlot(data, slotId);
-  const ex: Exercise = { id: uid(), name: checkName(allExercises(data), name, 'exercise'), details: details.trim() };
+  const ex: Exercise = { id: uid(), name: checkName(slot.exercises, name, 'exercise', undefined, slot.name), details: details.trim() };
   slot.exercises.push(ex);
   return ex;
 }
 
 export function updateExercise(data: ProgramData, exerciseId: string, name: string, details: string): void {
-  const { exercise } = getExercise(data, exerciseId);
-  exercise.name = checkName(allExercises(data), name, 'exercise', exerciseId);
+  const { exercise, slot } = getExercise(data, exerciseId);
+  exercise.name = checkName(slot.exercises, name, 'exercise', exerciseId, slot.name);
   exercise.details = details.trim();
 }
 
@@ -252,14 +252,18 @@ export function moveExercise(data: ProgramData, exerciseId: string, slotId: stri
   const from = getExercise(data, exerciseId);
   const to = getSlot(data, slotId);
   if (from.slot === to) return;
+  if (nameTaken(to.exercises, from.exercise.name)) throw new Error(`“${to.name}” already has an exercise called “${from.exercise.name}”.`);
   from.slot.exercises.splice(from.index, 1);
   to.exercises.push(from.exercise);
 }
 
-function checkName(items: { id: string; name: string }[], name: string, what: string, exceptId?: string): string {
+/** `items` are the siblings the name must differ from; `within` names their container for the message. */
+function checkName(items: { id: string; name: string }[], name: string, what: string, exceptId?: string, within?: string): string {
   const n = name.trim();
   if (!n) throw new Error(`The ${what} needs a name.`);
-  if (nameTaken(items, n, exceptId)) throw new Error(`There is already ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} called “${n}”.`);
+  if (nameTaken(items, n, exceptId)) {
+    throw new Error(`There is already ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} called “${n}”${within ? ` in “${within}”` : ''}.`);
+  }
   return n;
 }
 
@@ -301,7 +305,15 @@ export function programFromJson(text: string): ProgramData {
     };
   });
   unique(slots, 'slot');
-  unique(slots.flatMap((s) => s.exercises), 'exercise');
+  // Exercise ids are unique overall; names only within their slot.
+  const exerciseIds = new Set<string>();
+  for (const slot of slots) {
+    unique(slot.exercises, 'exercise', ` in slot “${slot.name}”`);
+    for (const e of slot.exercises) {
+      if (exerciseIds.has(e.id)) throw new Error(`Duplicate exercise id “${e.id}”.`);
+      exerciseIds.add(e.id);
+    }
+  }
   const slotIds = new Set(slots.map((s) => s.id));
 
   const groupIds = new Set<string>();
@@ -358,11 +370,11 @@ function ref(v: unknown, at: string, known: Set<string>, what: string): string {
   return id;
 }
 
-function unique(items: { id: string; name: string }[], what: string): void {
+function unique(items: { id: string; name: string }[], what: string, where = ''): void {
   const ids = new Set<string>();
   items.forEach((item, i) => {
     if (ids.has(item.id)) throw new Error(`Duplicate ${what} id “${item.id}”.`);
-    if (nameTaken(items.slice(0, i), item.name)) throw new Error(`Duplicate ${what} name “${item.name}”.`);
+    if (nameTaken(items.slice(0, i), item.name)) throw new Error(`Duplicate ${what} name “${item.name}”${where}.`);
     ids.add(item.id);
   });
 }

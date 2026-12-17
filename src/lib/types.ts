@@ -1,4 +1,7 @@
-/** A concrete exercise, e.g. "Hack squat". Belongs to exactly one slot. Progressive overload is tracked per exercise. */
+/**
+ * A concrete exercise, e.g. "Hack squat". Belongs to exactly one slot, and its name is unique only within that slot
+ * (both "Row" and "Fly" may have a "Cable"). Progressive overload is tracked per exercise.
+ */
 export interface Exercise {
   id: string;
   name: string;
