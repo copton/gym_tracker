@@ -7,7 +7,8 @@ export type TreeNode =
   | { kind: 'superset'; supersetId: string }
   /** supersetId null: in the Unused bucket. */
   | { kind: 'slot'; slotId: string; supersetId: string | null }
-  | { kind: 'exercise'; exerciseId: string }
+  /** supersetId: the place of its slot it was opened from (null: the Unused bucket), for that split's preference. */
+  | { kind: 'exercise'; exerciseId: string; supersetId: string | null }
   | { kind: 'unusedSlots' };
 
 /** Expand/collapse keys of the tree's branches. */
@@ -55,9 +56,9 @@ export function collapseAll(data: ProgramData): void {
     collapsed.add(keys.split(split.id));
     for (const ss of split.supersets) {
       collapsed.add(keys.superset(ss.id));
-      for (const id of ss.slotIds) {
-        collapsed.add(keys.slot(ss.id, id));
-        used.add(id);
+      for (const { slotId } of ss.slots) {
+        collapsed.add(keys.slot(ss.id, slotId));
+        used.add(slotId);
       }
     }
   }
@@ -80,7 +81,7 @@ export function reveal(data: ProgramData, target: TreeNode): void {
       let placed = false;
       for (const split of data.splits) {
         for (const ss of split.supersets) {
-          if (ss.slotIds.includes(target.slotId)) {
+          if (ss.slots.some((p) => p.slotId === target.slotId)) {
             open(keys.split(split.id), keys.superset(ss.id), keys.slot(ss.id, target.slotId));
             placed = true;
           }

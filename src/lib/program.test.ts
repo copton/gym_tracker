@@ -14,9 +14,12 @@ import {
   moveExercise,
   moveSupersetTo,
   placeSlot,
+  preferredExercise,
+  preferredIn,
   programFromJson,
   programToJson,
   renameSlot,
+  setPreferred,
   stepExercise,
   stepSlot,
   splitLetter,
@@ -24,6 +27,11 @@ import {
   updateExercise,
 } from './program';
 import type { ProgramData, Superset } from './types';
+
+/** Placements without a preference. */
+const at = (...slots: string[]) => slots.map((slotId) => ({ slotId }));
+/** The slot ids of a superset. */
+const ids = (ss: Superset) => ss.slots.map((p) => p.slotId);
 
 function sample(): ProgramData {
   return {
@@ -40,8 +48,8 @@ function sample(): ProgramData {
       { id: 'calves', name: 'Calves', exercises: [{ id: 'cr', name: 'Calf raise', details: '' }] },
     ],
     splits: [
-      { id: 'A', description: 'Legs and chest', supersets: [{ id: 'A1', slotIds: ['quads', 'chest'] }] },
-      { id: 'B', description: 'Other', supersets: [{ id: 'B1', slotIds: [] }] },
+      { id: 'A', description: 'Legs and chest', supersets: [{ id: 'A1', slots: at('quads', 'chest') }] },
+      { id: 'B', description: 'Other', supersets: [{ id: 'B1', slots: [] }] },
     ],
   };
 }
@@ -56,28 +64,28 @@ describe('splitLetter', () => {
 });
 
 describe('moveSlot', () => {
-  const sets = (): Superset[] => [{ id: 's1', slotIds: ['a', 'b'] }, { id: 's2', slotIds: ['c', 'd'] }];
-  const ids = (s: Superset[]) => s.map((ss) => ss.slotIds);
+  const sets = (): Superset[] => [{ id: 's1', slots: at('a', 'b') }, { id: 's2', slots: at('c', 'd') }];
+  const all = (s: Superset[]) => s.map(ids);
 
   it('swaps within a superset', () => {
     const s = sets();
     moveSlot(s, 0, 0, 1);
-    expect(ids(s)).toEqual([['b', 'a'], ['c', 'd']]);
+    expect(all(s)).toEqual([['b', 'a'], ['c', 'd']]);
   });
 
   it('crosses into the neighbouring superset', () => {
     const s = sets();
     moveSlot(s, 0, 1, 1);
-    expect(ids(s)).toEqual([['a'], ['b', 'c', 'd']]);
+    expect(all(s)).toEqual([['a'], ['b', 'c', 'd']]);
     moveSlot(s, 1, 0, -1);
-    expect(ids(s)).toEqual([['a', 'b'], ['c', 'd']]);
+    expect(all(s)).toEqual([['a', 'b'], ['c', 'd']]);
   });
 
   it('stays put at the very top and bottom', () => {
     const s = sets();
     moveSlot(s, 0, 0, -1);
     moveSlot(s, 1, 1, 1);
-    expect(ids(s)).toEqual(ids(sets()));
+    expect(all(s)).toEqual(all(sets()));
   });
 });
 
@@ -104,11 +112,11 @@ describe('slots', () => {
   it('moves between supersets, into the bucket and back', () => {
     const d = sample();
     placeSlot(d, 'chest', 'A1', 'B1');
-    expect(d.splits.map((s) => s.supersets[0].slotIds)).toEqual([['quads'], ['chest']]);
+    expect(d.splits.map((s) => ids(s.supersets[0]))).toEqual([['quads'], ['chest']]);
     placeSlot(d, 'chest', 'B1', null);
     expect(names(unusedSlots(d))).toEqual(['Calves', 'Chest press']);
     placeSlot(d, 'calves', null, 'A1');
-    expect(d.splits[0].supersets[0].slotIds).toEqual(['quads', 'calves']);
+    expect(ids(d.splits[0].supersets[0])).toEqual(['quads', 'calves']);
   });
 
   it('allows a slot in several splits but only once per split', () => {
@@ -117,22 +125,22 @@ describe('slots', () => {
     expect(() => placeSlot(d, 'quads', null, addSuperset(d, 'A').id)).toThrow(/already in split A/);
     const a2 = d.splits[0].supersets[1].id;
     placeSlot(d, 'quads', 'A1', a2); // moving within the same split is fine
-    expect(d.splits[0].supersets.map((ss) => ss.slotIds)).toEqual([['chest'], ['quads']]);
+    expect(d.splits[0].supersets.map(ids)).toEqual([['chest'], ['quads']]);
   });
 
   it('steps across supersets', () => {
     const d = sample();
     const a2 = addSuperset(d, 'A');
     stepSlot(d, 'A1', 'chest', 1);
-    expect(d.splits[0].supersets.map((ss) => ss.slotIds)).toEqual([['quads'], ['chest']]);
-    expect(a2.slotIds).toEqual(['chest']);
+    expect(d.splits[0].supersets.map(ids)).toEqual([['quads'], ['chest']]);
+    expect(ids(a2)).toEqual(['chest']);
   });
 
   it('deletes its exercises with it', () => {
     const d = sample();
     deleteSlot(d, 'quads');
     expect(exercisesOf(d)).toEqual([['bp'], ['cr']]);
-    expect(d.splits[0].supersets[0].slotIds).toEqual(['chest']);
+    expect(ids(d.splits[0].supersets[0])).toEqual(['chest']);
   });
 
   it('checks names', () => {
@@ -205,10 +213,88 @@ describe('exercises', () => {
   });
 });
 
+describe('preferred exercise per split', () => {
+  /** quads in A (1a) and B (1a), preferring nothing. */
+  function twoSplits(): ProgramData {
+    const d = sample();
+    placeSlot(d, 'quads', null, 'B1');
+    return d;
+  }
+  const preferred = (d: ProgramData, ssId: string) => {
+    const ss = d.splits.flatMap((s) => s.supersets).find((ss) => ss.id === ssId)!;
+    return preferredExercise(d.slots[0], ss.slots.find((p) => p.slotId === 'quads')!)?.id;
+  };
+
+  it('defaults to the first exercise and can differ per split', () => {
+    const d = twoSplits();
+    expect([preferred(d, 'A1'), preferred(d, 'B1')]).toEqual(['lp', 'lp']);
+    setPreferred(d, 'B1', 'quads', 'hs');
+    expect([preferred(d, 'A1'), preferred(d, 'B1')]).toEqual(['lp', 'hs']);
+    expect(preferredIn(d, 'hs')).toEqual([1]);
+    expect(preferredIn(d, 'lp')).toEqual([0]);
+    setPreferred(d, 'B1', 'quads', null);
+    expect(d.splits[1].supersets[0].slots[0]).toEqual({ slotId: 'quads' });
+  });
+
+  it("only takes one of the slot's exercises", () => {
+    const d = twoSplits();
+    expect(() => setPreferred(d, 'A1', 'quads', 'bp')).toThrow(/no longer exists/);
+    expect(() => setPreferred(d, 'A1', 'calves', 'cr')).toThrow(/no longer exists/);
+  });
+
+  it('survives reordering exercises', () => {
+    const d = twoSplits();
+    setPreferred(d, 'B1', 'quads', 'hs');
+    stepExercise(d, 'hs', -1);
+    expect([preferred(d, 'A1'), preferred(d, 'B1')]).toEqual(['hs', 'hs']);
+    stepExercise(d, 'hs', 1);
+    expect([preferred(d, 'A1'), preferred(d, 'B1')]).toEqual(['lp', 'hs']);
+  });
+
+  it('moves with the slot', () => {
+    const d = twoSplits();
+    setPreferred(d, 'A1', 'quads', 'hs');
+    const a2 = addSuperset(d, 'A');
+    stepSlot(d, 'A1', 'chest', 1);
+    stepSlot(d, 'A1', 'quads', 1);
+    expect(a2.slots).toEqual([{ slotId: 'quads', exerciseId: 'hs' }, { slotId: 'chest' }]);
+    placeSlot(d, 'quads', a2.id, 'A1');
+    expect(d.splits[0].supersets[0].slots).toEqual([{ slotId: 'quads', exerciseId: 'hs' }]);
+  });
+
+  it('is forgotten when the slot leaves the split', () => {
+    const d = twoSplits();
+    setPreferred(d, 'A1', 'quads', 'hs');
+    placeSlot(d, 'quads', 'A1', null);
+    placeSlot(d, 'quads', null, 'A1');
+    expect(preferred(d, 'A1')).toBe('lp');
+  });
+
+  it('falls back to the first exercise when the preferred one is deleted or moved away', () => {
+    const d = twoSplits();
+    createExercise(d, 'quads', 'Squat');
+    setPreferred(d, 'A1', 'quads', 'hs');
+    const sq = d.slots[0].exercises[2].id;
+    setPreferred(d, 'B1', 'quads', sq);
+    deleteExercise(d, 'hs');
+    moveExercise(d, sq, 'calves');
+    expect(d.splits.map((s) => s.supersets[0].slots.find((p) => p.slotId === 'quads'))).toEqual([{ slotId: 'quads' }, { slotId: 'quads' }]);
+  });
+});
+
 describe('import / export', () => {
   it('round-trips', () => {
     expect(programFromJson(programToJson(sample()))).toEqual(sample());
+    const d = sample();
+    setPreferred(d, 'A1', 'quads', 'hs');
+    expect(programFromJson(programToJson(d))).toEqual(d);
     expect(programFromJson(programToJson(emptyProgram()))).toEqual(emptyProgram());
+  });
+
+  it('takes a plain slot id for a slot without preference', () => {
+    const json = JSON.parse(programToJson(sample()));
+    json.splits[0].supersets[0].slots = ['quads', { slotId: 'chest' }];
+    expect(programFromJson(JSON.stringify(json))).toEqual(sample());
   });
 
   it('fills in missing details, descriptions and group ids', () => {
@@ -238,8 +324,10 @@ describe('import / export', () => {
       f(j);
       return () => programFromJson(JSON.stringify(j));
     };
-    expect(edit((j) => (j.splits[0].supersets[0].slotIds[1] = 'nope'))).toThrow(/split A 1b: unknown slot/);
-    expect(edit((j) => (j.splits[0].supersets[0].slotIds[1] = 'quads'))).toThrow(/already in this split/);
+    expect(edit((j) => (j.splits[0].supersets[0].slots[1] = 'nope'))).toThrow(/split A 1b: unknown slot/);
+    expect(edit((j) => (j.splits[0].supersets[0].slots[1] = 'quads'))).toThrow(/already in this split/);
+    expect(edit((j) => (j.splits[0].supersets[0].slots[0].exerciseId = 'bp'))).toThrow(/split A 1a: exercise “bp” is not in slot “Squat \/ quads”/);
+    expect(edit((j) => (j.splits[0].supersets[0].slots[0].exerciseId = 'hs'))).not.toThrow();
     expect(edit((j) => (j.slots[2].exercises[0].id = 'lp'))).toThrow(/Duplicate exercise id/);
     expect(edit((j) => (j.slots[0].exercises[1].name = 'LEG press'))).toThrow(/Duplicate exercise name “LEG press” in slot “Squat \/ quads”/);
     expect(edit((j) => (j.slots[1].exercises[0].name = 'Leg press'))).not.toThrow();

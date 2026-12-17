@@ -11,7 +11,8 @@ export interface Exercise {
 
 /**
  * An abstract exercise, e.g. "Squat / quads": what the program says to train.
- * On the day you do any one of its exercises.
+ * On the day you do any one of its exercises: by default the first, unless the split prefers another
+ * (see Placement).
  */
 export interface Slot {
   id: string;
@@ -19,10 +20,20 @@ export interface Slot {
   exercises: Exercise[];
 }
 
+/**
+ * A slot's place in a superset. A slot is at most once per split, so this is also "the slot in this split".
+ * It carries what is specific to that split: which of the slot's exercises is preferred there.
+ */
+export interface Placement {
+  slotId: string;
+  /** One of the slot's exercises. Unset: the slot's first exercise. */
+  exerciseId?: string;
+}
+
 /** Slots trained interleaved, in this order. Usually two, but any number is allowed. */
 export interface Superset {
   id: string;
-  slotIds: string[];
+  slots: Placement[];
 }
 
 /**

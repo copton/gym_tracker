@@ -210,6 +210,7 @@ textarea {
 .tree-row .node:active { background: var(--secondary); }
 .tree-row .t { color: var(--muted); font-variant-numeric: tabular-nums; }
 .tree-row .v { font-weight: 600; }
+.tree-row .star { color: var(--primary); margin-right: 0.3em; }
 .tree-row.top .v { font-size: 1.05rem; }
 .tree-row .more { color: var(--muted); }
 .tree.bucket { border-style: dashed; }
@@ -238,3 +239,8 @@ button.block { display: block; width: 100%; margin-bottom: 12px; }
 .sheet .group { margin-top: 12px; }
 .sheet .group > button, .sheet .group > select { flex: 1 1 0; }
 .sheet form.group:not(.row) > button { margin-top: 10px; width: 100%; }
+.sheet .field-label { margin: 0 0 6px; font-size: 0.88rem; font-weight: 600; color: var(--muted); }
+.sheet .pref { display: flex; align-items: center; gap: 10px; }
+.sheet .pref + .pref { margin-top: 8px; }
+.sheet .pref .t { flex: 0 0 3.5rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sheet .pref select { flex: 1 1 auto; min-width: 0; }

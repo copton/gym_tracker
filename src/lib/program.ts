@@ -1,4 +1,4 @@
-import type { Exercise, ProgramData, Slot, Split, Superset } from './types';
+import type { Exercise, Placement, ProgramData, Slot, Split, Superset } from './types';
 
 export function emptyProgram(): ProgramData {
   return { slots: [], splits: [] };
@@ -45,13 +45,22 @@ export function moveItem<T>(items: T[], i: number, by: number): void {
  * Past the edge of its superset it moves into the neighbouring superset.
  */
 export function moveSlot(supersets: Superset[], ss: number, k: number, by: number): void {
-  const ids = supersets[ss].slotIds;
-  if (k + by >= 0 && k + by < ids.length) return moveItem(ids, k, by);
+  const places = supersets[ss].slots;
+  if (k + by >= 0 && k + by < places.length) return moveItem(places, k, by);
   const target = supersets[ss + by];
   if (!target) return;
-  const [id] = ids.splice(k, 1);
-  if (by < 0) target.slotIds.push(id);
-  else target.slotIds.unshift(id);
+  const [p] = places.splice(k, 1);
+  if (by < 0) target.slots.push(p);
+  else target.slots.unshift(p);
+}
+
+/** Position of the slot in the superset, or -1. */
+export function slotIndex(superset: Superset, slotId: string): number {
+  return superset.slots.findIndex((p) => p.slotId === slotId);
+}
+
+export function hasSlot(superset: Superset, slotId: string): boolean {
+  return slotIndex(superset, slotId) >= 0;
 }
 
 // --- lookups -------------------------------------------------------------------
@@ -93,21 +102,34 @@ export function allExercises(data: ProgramData): Exercise[] {
   return data.slots.flatMap((s) => s.exercises);
 }
 
+export function getPlacement(data: ProgramData, supersetId: string, slotId: string): Placement {
+  const p = getSuperset(data, supersetId).superset.slots.find((p) => p.slotId === slotId);
+  if (!p) throw gone('slot');
+  return p;
+}
+
+/** The exercise to do for the slot at this place: the split's preference, else the slot's first exercise. */
+export function preferredExercise(slot: Slot, placement: Placement): Exercise | undefined {
+  return slot.exercises.find((e) => e.id === placement.exerciseId) ?? slot.exercises[0];
+}
+
 // --- usage ---------------------------------------------------------------------
 
 export interface SlotPlace {
   split: number;
   superset: number;
   slot: number;
+  supersetId: string;
+  placement: Placement;
 }
 
-/** Where the slot appears in the program. */
+/** Where the slot appears in the program, in split order. */
 export function slotPlaces(data: ProgramData, slotId: string): SlotPlace[] {
   const places: SlotPlace[] = [];
   data.splits.forEach((split, i) =>
     split.supersets.forEach((ss, j) =>
-      ss.slotIds.forEach((id, k) => {
-        if (id === slotId) places.push({ split: i, superset: j, slot: k });
+      ss.slots.forEach((p, k) => {
+        if (p.slotId === slotId) places.push({ split: i, superset: j, slot: k, supersetId: ss.id, placement: p });
       }),
     ),
   );
@@ -116,8 +138,16 @@ export function slotPlaces(data: ProgramData, slotId: string): SlotPlace[] {
 
 /** Slots in no split, by name. */
 export function unusedSlots(data: ProgramData): Slot[] {
-  const used = new Set(data.splits.flatMap((s) => s.supersets.flatMap((ss) => ss.slotIds)));
+  const used = new Set(data.splits.flatMap((s) => s.supersets.flatMap((ss) => ss.slots.map((p) => p.slotId))));
   return byName(data.slots.filter((s) => !used.has(s.id)));
+}
+
+/** Indices of the splits where this exercise is the one to do (preferred, or the slot's default). */
+export function preferredIn(data: ProgramData, exerciseId: string): number[] {
+  const { slot } = getExercise(data, exerciseId);
+  return slotPlaces(data, slot.id)
+    .filter((p) => preferredExercise(slot, p.placement)?.id === exerciseId)
+    .map((p) => p.split);
 }
 
 // --- changes -------------------------------------------------------------------
@@ -127,7 +157,7 @@ export function unusedSlots(data: ProgramData): Slot[] {
 // splits
 
 export function addSplit(data: ProgramData): Split {
-  const split: Split = { id: uid(), description: '', supersets: [{ id: uid(), slotIds: [] }] };
+  const split: Split = { id: uid(), description: '', supersets: [{ id: uid(), slots: [] }] };
   data.splits.push(split);
   return split;
 }
@@ -148,7 +178,7 @@ export function deleteSplit(data: ProgramData, splitId: string): void {
 // supersets
 
 export function addSuperset(data: ProgramData, splitId: string): Superset {
-  const superset: Superset = { id: uid(), slotIds: [] };
+  const superset: Superset = { id: uid(), slots: [] };
   getSplit(data, splitId).split.supersets.push(superset);
   return superset;
 }
@@ -163,8 +193,8 @@ export function moveSupersetTo(data: ProgramData, supersetId: string, splitId: s
   const from = getSuperset(data, supersetId);
   const { split: to, index } = getSplit(data, splitId);
   if (from.split === to) return;
-  const clash = from.superset.slotIds.find((id) => to.supersets.some((ss) => ss.slotIds.includes(id)));
-  if (clash) throw new Error(`“${getSlot(data, clash).name}” is already in split ${splitLetter(index)}.`);
+  const clash = from.superset.slots.find((p) => to.supersets.some((ss) => hasSlot(ss, p.slotId)));
+  if (clash) throw new Error(`“${getSlot(data, clash.slotId).name}” is already in split ${splitLetter(index)}.`);
   from.split.supersets.splice(from.index, 1);
   to.supersets.push(from.superset);
 }
@@ -191,35 +221,55 @@ export function renameSlot(data: ProgramData, slotId: string, name: string): voi
 /** Removes the slot everywhere, with its exercises. */
 export function deleteSlot(data: ProgramData, slotId: string): void {
   getSlot(data, slotId);
-  for (const split of data.splits) for (const ss of split.supersets) ss.slotIds = ss.slotIds.filter((id) => id !== slotId);
+  for (const split of data.splits) for (const ss of split.supersets) ss.slots = ss.slots.filter((p) => p.slotId !== slotId);
   data.slots = data.slots.filter((s) => s.id !== slotId);
 }
 
 /** One step up or down within its split, crossing into neighbouring supersets. */
 export function stepSlot(data: ProgramData, supersetId: string, slotId: string, by: number): void {
   const { split, superset, index } = getSuperset(data, supersetId);
-  const k = superset.slotIds.indexOf(slotId);
+  const k = slotIndex(superset, slotId);
   if (k < 0) throw gone('slot');
   moveSlot(split.supersets, index, k, by);
 }
 
 /**
- * Move a slot from one superset to another. `from` null adds the slot (e.g. from the unused bucket or as an
- * additional place); `to` null removes it from `from` (it then shows up as unused if it is in no other split).
+ * Move a slot from one superset to another, keeping its preferred exercise. `from` null adds the slot (e.g. from the
+ * unused bucket or as an additional place); `to` null removes it from `from` (it then shows up as unused if it is in
+ * no other split).
  */
 export function placeSlot(data: ProgramData, slotId: string, from: string | null, to: string | null): void {
   const slot = getSlot(data, slotId);
   if (from === to) return;
   const source = from === null ? null : getSuperset(data, from);
-  if (source && !source.superset.slotIds.includes(slotId)) throw gone('slot');
+  const k = source ? slotIndex(source.superset, slotId) : -1;
+  if (source && k < 0) throw gone('slot');
   if (to !== null) {
     const target = getSuperset(data, to);
-    if (target.split.supersets.some((ss) => ss.id !== from && ss.slotIds.includes(slotId))) {
+    if (target.split.supersets.some((ss) => ss.id !== from && hasSlot(ss, slotId))) {
       throw new Error(`“${slot.name}” is already in split ${splitLetter(target.splitIndex)}.`);
     }
-    target.superset.slotIds.push(slotId);
+    target.superset.slots.push(source ? source.superset.slots[k] : { slotId });
   }
-  if (source) source.superset.slotIds.splice(source.superset.slotIds.indexOf(slotId), 1);
+  if (source) source.superset.slots.splice(k, 1);
+}
+
+/** Prefer one of the slot's exercises at this place; null goes back to the slot's first exercise. */
+export function setPreferred(data: ProgramData, supersetId: string, slotId: string, exerciseId: string | null): void {
+  const placement = getPlacement(data, supersetId, slotId);
+  if (exerciseId === null) {
+    delete placement.exerciseId;
+    return;
+  }
+  if (!getSlot(data, slotId).exercises.some((e) => e.id === exerciseId)) throw gone('exercise');
+  placement.exerciseId = exerciseId;
+}
+
+/** Drop preferences for an exercise that leaves its slot; those places fall back to the slot's first exercise. */
+function forgetPreferred(data: ProgramData, exerciseId: string): void {
+  for (const split of data.splits) {
+    for (const ss of split.supersets) for (const p of ss.slots) if (p.exerciseId === exerciseId) delete p.exerciseId;
+  }
 }
 
 // exercises
@@ -240,6 +290,7 @@ export function updateExercise(data: ProgramData, exerciseId: string, name: stri
 export function deleteExercise(data: ProgramData, exerciseId: string): void {
   const { slot, index } = getExercise(data, exerciseId);
   slot.exercises.splice(index, 1);
+  forgetPreferred(data, exerciseId);
 }
 
 export function stepExercise(data: ProgramData, exerciseId: string, by: number): void {
@@ -255,6 +306,7 @@ export function moveExercise(data: ProgramData, exerciseId: string, slotId: stri
   if (nameTaken(to.exercises, from.exercise.name)) throw new Error(`“${to.name}” already has an exercise called “${from.exercise.name}”.`);
   from.slot.exercises.splice(from.index, 1);
   to.exercises.push(from.exercise);
+  forgetPreferred(data, exerciseId);
 }
 
 /** `items` are the siblings the name must differ from; `within` names their container for the message. */
@@ -270,7 +322,7 @@ function checkName(items: { id: string; name: string }[], name: string, what: st
 // --- import / export -------------------------------------------------------------
 
 export const FORMAT = 'gym_tracker/program';
-export const VERSION = 1;
+export const VERSION = 2;
 
 export function programToJson(data: ProgramData): string {
   return JSON.stringify({ format: FORMAT, version: VERSION, ...data }, null, 2) + '\n';
@@ -279,6 +331,7 @@ export function programToJson(data: ProgramData): string {
 /**
  * Parse and check an exported program. Throws an Error describing the first problem found.
  * Split and superset ids may be left out (handy when writing a file by hand); they are generated.
+ * A slot in a superset may be given as just its id, or as { slotId, exerciseId } to prefer one of its exercises.
  */
 export function programFromJson(text: string): ProgramData {
   let raw: unknown;
@@ -314,7 +367,8 @@ export function programFromJson(text: string): ProgramData {
       exerciseIds.add(e.id);
     }
   }
-  const slotIds = new Set(slots.map((s) => s.id));
+  const slotsById = new Map(slots.map((s) => [s.id, s]));
+  const slotIds = new Set(slotsById.keys());
 
   const groupIds = new Set<string>();
   const groupId = (v: unknown, at: string) => {
@@ -334,11 +388,19 @@ export function programFromJson(text: string): ProgramData {
         const s = obj(y, `${at} superset ${j + 1}`);
         return {
           id: groupId(s.id, `${at} superset ${j + 1} id`),
-          slotIds: arr(s.slotIds, `${at} superset ${j + 1}`).map((id, k) => {
-            const slotId = ref(id, `${at} ${positionLabel(j, k)}`, slotIds, 'slot');
-            if (seen.has(slotId)) throw new Error(`${at} ${positionLabel(j, k)}: slot “${slotId}” is already in this split.`);
+          slots: arr(s.slots, `${at} superset ${j + 1}`).map((v, k): Placement => {
+            const pa = `${at} ${positionLabel(j, k)}`;
+            const p: Record<string, unknown> = typeof v === 'string' ? { slotId: v } : obj(v, pa);
+            const slotId = ref(p.slotId, pa, slotIds, 'slot');
+            if (seen.has(slotId)) throw new Error(`${pa}: slot “${slotId}” is already in this split.`);
             seen.add(slotId);
-            return slotId;
+            if (p.exerciseId === undefined) return { slotId };
+            const exerciseId = str(p.exerciseId, `${pa} exercise`, true);
+            const slot = slotsById.get(slotId)!;
+            if (!slot.exercises.some((e) => e.id === exerciseId)) {
+              throw new Error(`${pa}: exercise “${exerciseId}” is not in slot “${slot.name}”.`);
+            }
+            return { slotId, exerciseId };
           }),
         };
       }),

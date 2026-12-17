@@ -1,9 +1,9 @@
 <script lang="ts">
   import Sheet from '../components/Sheet.svelte';
-  import { addSplit, addSuperset, positionLabel, splitLetter, unusedSlots } from '../lib/program';
+  import { addSplit, addSuperset, positionLabel, preferredExercise, splitLetter, unusedSlots } from '../lib/program';
   import { commit, store } from '../lib/store.svelte';
   import { collapseAll, collapsed, expandAll, keys, toggle, type TreeNode } from '../lib/tree.svelte';
-  import type { Slot } from '../lib/types';
+  import type { Placement, Slot } from '../lib/types';
 
   let selected: TreeNode | null = $state(null);
 
@@ -11,7 +11,15 @@
   const freeSlots = $derived(unusedSlots(store.data));
 
   const firstLine = (text: string) => text.split('\n')[0];
-  const exerciseList = (slot: Slot) => (slot.exercises.length ? slot.exercises.map((e) => e.name).join(' · ') : 'no exercises');
+  /** The exercise to do here, when there is a choice: starred in the tree. */
+  const starred = (slot: Slot, placement: Placement | null) =>
+    placement && slot.exercises.length > 1 ? preferredExercise(slot, placement)?.id : undefined;
+  /** The starred exercise comes first. */
+  function exerciseList(slot: Slot, star: string | undefined): string {
+    if (!slot.exercises.length) return 'no exercises';
+    const first = slot.exercises.filter((e) => e.id === star).map((e) => `★ ${e.name}`);
+    return [...first, ...slot.exercises.filter((e) => e.id !== star).map((e) => e.name)].join(' · ');
+  }
 
   async function newSplit() {
     let id = '';
@@ -33,6 +41,7 @@
     sub?: string;
     tag?: string;
     bucket?: boolean;
+    star?: boolean;
   }
 </script>
 
@@ -49,7 +58,7 @@
     <button type="button" class="node" onclick={() => (selected = r.node)}>
       {#if r.tag}<span class="t">{r.tag}</span>{/if}
       <span class="grow">
-        <span class="v">{r.label}</span>
+        <span class="v">{#if r.star}<span class="star" aria-label="Preferred:">★</span>{/if}{r.label}</span>
         {#if r.sub}<span class="sub">{r.sub}</span>{/if}
       </span>
       <span class="more" aria-hidden="true">⋯</span>
@@ -64,16 +73,21 @@
   </div>
 {/snippet}
 
-{#snippet slotBranch(slot: Slot, supersetId: string | null, depth: number, tag?: string)}
+<!-- placement null: in the Unused bucket -->
+{#snippet slotBranch(slot: Slot, placement: Placement | null, supersetId: string | null, depth: number, tag?: string)}
   {@const key = keys.slot(supersetId, slot.id)}
+  {@const star = starred(slot, placement)}
   {@render row({
     depth, key, tag, label: slot.name,
     node: { kind: 'slot', slotId: slot.id, supersetId },
-    sub: collapsed.has(key) || !slot.exercises.length ? exerciseList(slot) : undefined,
+    sub: collapsed.has(key) || !slot.exercises.length ? exerciseList(slot, star) : undefined,
   })}
   {#if !collapsed.has(key)}
     {#each slot.exercises as ex (ex.id)}
-      {@render row({ depth: depth + 1, label: ex.name, sub: firstLine(ex.details), node: { kind: 'exercise', exerciseId: ex.id } })}
+      {@render row({
+        depth: depth + 1, label: ex.name, sub: firstLine(ex.details), star: ex.id === star,
+        node: { kind: 'exercise', exerciseId: ex.id, supersetId },
+      })}
     {/each}
   {/if}
 {/snippet}
@@ -95,13 +109,13 @@
         {@const ssKey = keys.superset(ss.id)}
         {@render row({
           depth: 1, key: ssKey, label: `Superset ${j + 1}`,
-          sub: !ss.slotIds.length ? 'empty' : collapsed.has(ssKey) ? ss.slotIds.map((id) => slots.get(id)?.name).join(' · ') : undefined,
+          sub: !ss.slots.length ? 'empty' : collapsed.has(ssKey) ? ss.slots.map((p) => slots.get(p.slotId)?.name).join(' · ') : undefined,
           node: { kind: 'superset', supersetId: ss.id },
         })}
         {#if !collapsed.has(ssKey)}
-          {#each ss.slotIds as id, k (id)}
-            {@const slot = slots.get(id)}
-            {#if slot}{@render slotBranch(slot, ss.id, 2, positionLabel(j, k))}{/if}
+          {#each ss.slots as p, k (p.slotId)}
+            {@const slot = slots.get(p.slotId)}
+            {#if slot}{@render slotBranch(slot, p, ss.id, 2, positionLabel(j, k))}{/if}
           {/each}
         {/if}
       {/each}
@@ -120,7 +134,7 @@
   })}
   {#if !collapsed.has(keys.unusedSlots)}
     {#each freeSlots as slot (slot.id)}
-      {@render slotBranch(slot, null, 1)}
+      {@render slotBranch(slot, null, null, 1)}
     {/each}
   {/if}
 </section>

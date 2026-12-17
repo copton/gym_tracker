@@ -31,7 +31,7 @@
       }
       case 'superset': {
         const { split, splitIndex, superset, index } = P.getSuperset(d, n.supersetId);
-        const names = superset.slotIds.map((id) => P.getSlot(d, id).name);
+        const names = superset.slots.map((p) => P.getSlot(d, p.slotId).name);
         return {
           title: `Superset ${index + 1}`,
           context: [`Split ${letter(splitIndex)}`, names.length ? names.join(' · ') : 'No slots yet'],
@@ -43,7 +43,7 @@
         const slot = P.getSlot(d, n.slotId);
         if (n.supersetId === null) return { title: slot.name, context: ['Unused: in no split'], up: null, down: null };
         const { split, splitIndex, superset, index: j } = P.getSuperset(d, n.supersetId);
-        const k = superset.slotIds.indexOf(slot.id);
+        const k = P.slotIndex(superset, slot.id);
         if (k < 0) throw new Error('moved away');
         const others = P.slotPlaces(d, slot.id).filter((p) => p.split !== splitIndex);
         return {
@@ -53,12 +53,18 @@
             ...(others.length ? [`Also in ${others.map((p) => `split ${letter(p.split)} (${P.positionLabel(p.superset, p.slot)})`).join(', ')}`] : []),
           ],
           up: j > 0 || k > 0,
-          down: j < split.supersets.length - 1 || k < superset.slotIds.length - 1,
+          down: j < split.supersets.length - 1 || k < superset.slots.length - 1,
         };
       }
       case 'exercise': {
         const { exercise, slot, index } = P.getExercise(d, n.exerciseId);
-        return { title: exercise.name, context: [`In “${slot.name}”`], up: index > 0, down: index < slot.exercises.length - 1 };
+        const preferred = slot.exercises.length > 1 ? P.preferredIn(d, exercise.id) : [];
+        return {
+          title: exercise.name,
+          context: [`In “${slot.name}”`, ...(preferred.length ? [`Preferred in split ${preferred.map(letter).join(', ')}`] : [])],
+          up: index > 0,
+          down: index < slot.exercises.length - 1,
+        };
       }
       case 'unusedSlots':
         return {
@@ -126,7 +132,7 @@
           const { split } = P.getSuperset(d, n.supersetId);
           P.stepSlot(d, n.supersetId, n.slotId, by);
           // It may have crossed into the neighbouring superset.
-          const now = split.supersets.find((ss) => ss.slotIds.includes(n.slotId));
+          const now = split.supersets.find((ss) => P.hasSlot(ss, n.slotId));
           if (now) node = { ...n, supersetId: now.id };
           return;
         }
@@ -158,12 +164,12 @@
       case 'slot': {
         const slots = new Map(d.slots.map((s) => [s.id, s.name]));
         const groups: Group[] = d.splits.map((s, i) => {
-          const clash = s.supersets.some((ss) => ss.id !== n.supersetId && ss.slotIds.includes(n.slotId));
+          const clash = s.supersets.some((ss) => ss.id !== n.supersetId && P.hasSlot(ss, n.slotId));
           return {
             label: `Split ${letter(i)}`,
             options: s.supersets.map((ss, j) => ({
               value: ss.id,
-              label: `Superset ${j + 1}${ss.slotIds.length ? `: ${ss.slotIds.map((id) => slots.get(id)).join(', ')}` : ''}`,
+              label: `Superset ${j + 1}${ss.slots.length ? `: ${ss.slots.map((p) => slots.get(p.slotId)).join(', ')}` : ''}`,
               disabled: clash || ss.id === n.supersetId,
             })),
           };
@@ -217,7 +223,7 @@
     const d = store.data;
     const n = node;
     if (n.kind === 'superset') {
-      const inSplit = new Set(d.splits.find((s) => s.supersets.some((ss) => ss.id === n.supersetId))?.supersets.flatMap((ss) => ss.slotIds));
+      const inSplit = new Set(d.splits.find((s) => s.supersets.some((ss) => ss.id === n.supersetId))?.supersets.flatMap((ss) => ss.slots.map((p) => p.slotId)));
       const unused = new Set(P.unusedSlots(d).map((s) => s.id));
       return [{ options: P.byName(d.slots).map((s) => ({ value: s.id, label: s.name + (unused.has(s.id) ? ' (unused)' : ''), disabled: inSplit.has(s.id) })) }];
     }
@@ -254,6 +260,39 @@
     if (ok && added) node = added; // straight on to filling the new superset
   }
 
+  // --- preferred exercise per split --------------------------------------------------
+  // A slot with several exercises can prefer a different one in each split it is in.
+
+  const prefs = $derived.by(() => {
+    const n = node;
+    if (n.kind !== 'slot') return null;
+    try {
+      const slot = P.getSlot(store.data, n.slotId);
+      if (slot.exercises.length < 2) return null;
+      return { slot, places: P.slotPlaces(store.data, slot.id) };
+    } catch {
+      return null;
+    }
+  });
+
+  /** The split the exercise sheet was opened from, when it could prefer this exercise there. */
+  const preferHere = $derived.by(() => {
+    const n = node;
+    if (n.kind !== 'exercise' || !n.supersetId) return null;
+    try {
+      const { slot } = P.getExercise(store.data, n.exerciseId);
+      const placement = P.getPlacement(store.data, n.supersetId, slot.id);
+      if (slot.exercises.length < 2 || P.preferredExercise(slot, placement)?.id === n.exerciseId) return null;
+      return { supersetId: n.supersetId, slotId: slot.id, exerciseId: n.exerciseId, split: P.getSuperset(store.data, n.supersetId).splitIndex };
+    } catch {
+      return null;
+    }
+  });
+
+  function prefer(supersetId: string, slotId: string, exerciseId: string | null) {
+    commit((d) => P.setPreferred(d, supersetId, slotId, exerciseId));
+  }
+
   // --- delete -------------------------------------------------------------------
 
   async function remove() {
@@ -265,7 +304,7 @@
         question = `Delete ${view?.title}? Its slots are kept; those in no other split move to Unused.`;
         break;
       case 'superset':
-        if (P.getSuperset(d, n.supersetId).superset.slotIds.length) {
+        if (P.getSuperset(d, n.supersetId).superset.slots.length) {
           question = `Delete ${view?.title}? Its slots are kept; those in no other split move to Unused.`;
         }
         break;
@@ -276,9 +315,17 @@
         question = `Delete slot “${view?.title}”${exercises}${places > 1 ? ` from all ${places} splits` : ''}?`;
         break;
       }
-      case 'exercise':
-        question = `Delete exercise “${view?.title}”?`;
+      case 'exercise': {
+        // Splits that prefer it explicitly fall back to the slot's first remaining exercise.
+        const { slot } = P.getExercise(d, n.exerciseId);
+        const splits = P.slotPlaces(d, slot.id).filter((p) => p.placement.exerciseId === n.exerciseId);
+        const fallback = slot.exercises.find((e) => e.id !== n.exerciseId);
+        const note = splits.length && fallback
+          ? ` Split ${splits.map((p) => letter(p.split)).join(', ')} will fall back to “${fallback.name}”.`
+          : '';
+        question = `Delete exercise “${view?.title}”?${note}`;
         break;
+      }
     }
     if (question && !confirm(question)) return;
     await commit((d) => {
@@ -339,6 +386,23 @@
         <input type="text" aria-label="Slot name" bind:value={name} />
         <button type="submit" class="secondary">Rename</button>
       </form>
+      {#if prefs?.places.length}
+        {@const { slot, places } = prefs}
+        <div class="group">
+          <p class="field-label">Exercise per split</p>
+          {#each places as p (p.supersetId)}
+            <label class="pref">
+              <span class="t">{letter(p.split)} · {P.positionLabel(p.superset, p.slot)}</span>
+              <select value={p.placement.exerciseId ?? ''}
+                onchange={(e) => prefer(p.supersetId, slot.id, e.currentTarget.value || null)}>
+                <option value="">{slot.exercises[0].name} (default)</option>
+                {#each slot.exercises as ex (ex.id)}<option value={ex.id}>{ex.name}</option>{/each}
+              </select>
+            </label>
+          {/each}
+          <p class="hint">The default is the first exercise in the slot's list.</p>
+        </div>
+      {/if}
     {:else if node.kind === 'exercise'}
       <form class="group" onsubmit={(e) => { e.preventDefault(); save(); }}>
         <label class="field"><span>Name</span><input type="text" bind:value={name} /></label>
@@ -348,6 +412,14 @@
         </label>
         <button type="submit" class="secondary">Save</button>
       </form>
+      {#if preferHere}
+        {@const h = preferHere}
+        <div class="group row">
+          <button type="button" class="secondary" onclick={() => prefer(h.supersetId, h.slotId, h.exerciseId)}>
+            ★ Prefer in split {letter(h.split)}
+          </button>
+        </div>
+      {/if}
     {/if}
 
     {#if view.up !== null}

@@ -1,0 +1,39 @@
+{
+  "format": "gym_tracker/program",
+  "version": 2,
+  "slots": [
+    {
+      "id": "quads",
+      "name": "Squat / quads",
+      "exercises": [
+        { "id": "leg-press", "name": "Leg press", "details": "Seat 5" },
+        { "id": "hack-squat", "name": "Hack squat" }
+      ]
+    },
+    {
+      "id": "row",
+      "name": "Row",
+      "exercises": [
+        { "id": "row-cable", "name": "Cable" },
+        { "id": "row-bent", "name": "Bent over" }
+      ]
+    },
+    {
+      "id": "chest",
+      "name": "Chest press",
+      "exercises": [{ "id": "bench", "name": "Bench press" }]
+    },
+    {
+      "id": "calves",
+      "name": "Calves",
+      "exercises": [{ "id": "calf-raise", "name": "Calf raise" }]
+    }
+  ],
+  "splits": [
+    { "description": "Legs and back", "supersets": [{ "slots": ["quads", "row"] }] },
+    {
+      "description": "Push and pull",
+      "supersets": [{ "slots": ["chest", { "slotId": "row", "exerciseId": "row-bent" }] }, { "slots": ["quads"] }]
+    }
+  ]
+}

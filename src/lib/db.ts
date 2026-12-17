@@ -6,7 +6,7 @@ const DB_NAME = 'gym_tracker';
  * Bump to change the stored data format. There is no production data yet, so an upgrade simply
  * deletes all stores and starts empty. Write a real migration once data must be preserved.
  */
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const PROGRAM = 'program';
 const PROGRAM_KEY = 'current';
 

@@ -13,6 +13,7 @@ The **Program** tab shows everything as one tree that you can expand and collaps
 - **Superset**: slots trained interleaved, in order. Usually two, any number allowed.
 - **Slot**: what the program says to train, e.g. *Squat / quads*. On the day you do any one of its exercises
   (the leg press is busy → hack squat). A slot can be in several splits, but only once per split.
+  By default you do its first exercise; each split can prefer another one instead (marked ★ in the tree).
 - **Exercise**: a concrete exercise, e.g. *Hack squat*, with free-text details (seat position, machine number, …).
   It belongs to exactly one slot. Progressive overload is tracked per exercise. Names only need to be unique within
   their slot, so both *Row* and *Fly* can have a *Cable*.
@@ -23,17 +24,21 @@ There is no bucket for exercises: an exercise is unused exactly when its slot is
 Deleting a slot deletes its exercises; moving an exercise to another slot is there to correct mistakes.
 
 Tap an item to edit it, add children, move it up/down, move it to another parent, or delete it.
+A slot with several exercises has an **Exercise per split** picker; an exercise tapped inside a split offers
+**Prefer in split …**. The preference moves with the slot within the program and is dropped when the slot leaves the
+split or the exercise is deleted or moved to another slot.
 Within a split, slots are labelled by superset and position: `1a`, `1b`, `2a`, …
 
 ## Program file
 
 **More → Export** saves the program (slots with their exercises, and splits) as JSON; **Import** replaces the whole program with a file.
-Ids are any unique strings; split and superset ids and exercise details may be left out, so the file can also be written by hand:
+Ids are any unique strings; split and superset ids and exercise details may be left out, so the file can also be written by hand.
+A slot in a superset is either `{ "slotId": …, "exerciseId": … }` (the exercise preferred in that split, optional) or just its id:
 
 ```json
 {
   "format": "gym_tracker/program",
-  "version": 1,
+  "version": 2,
   "slots": [
     {
       "id": "quads",
@@ -45,7 +50,7 @@ Ids are any unique strings; split and superset ids and exercise details may be l
     }
   ],
   "splits": [
-    { "description": "Legs", "supersets": [{ "slotIds": ["quads"] }] }
+    { "description": "Legs", "supersets": [{ "slots": [{ "slotId": "quads", "exerciseId": "hack-squat" }] }] }
   ]
 }
 ```
