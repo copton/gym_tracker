@@ -1,9 +1,53 @@
 # gym_tracker
 
-A small phone web app for tracking gym workouts. Currently a "hello world" skeleton.
+A small phone web app for tracking gym workouts.
 
 - Data is stored **only on the device**. Nothing is sent to a server.
 - Same architecture as [pdtr](https://github.com/copton/pdtr): Svelte 5 + TypeScript + Vite, installable PWA, deployed to GitHub Pages.
+
+## Concepts
+
+The **Program** tab shows everything as one tree that you can expand and collapse at every level:
+
+- **Split**: a training day, lettered A, B, C… by position, with a free-text description and an ordered list of supersets.
+- **Superset**: slots trained interleaved, in order. Usually two, any number allowed.
+- **Slot**: what the program says to train, e.g. *Squat / quads*. On the day you do any one of its exercises
+  (the leg press is busy → hack squat). A slot can be in several splits, but only once per split.
+- **Exercise**: a concrete exercise, e.g. *Hack squat*, with free-text details (seat position, machine number, …).
+  It belongs to exactly one slot. Progressive overload is tracked per exercise. Names are unique across all slots.
+
+The **Unused** bucket at the bottom holds slots that are in no split. *Remove from superset* puts a slot there
+(if no other split has it) without losing it; deleting a split or superset leaves its slots there too.
+There is no bucket for exercises: an exercise is unused exactly when its slot is.
+Deleting a slot deletes its exercises; moving an exercise to another slot is there to correct mistakes.
+
+Tap an item to edit it, add children, move it up/down, move it to another parent, or delete it.
+Within a split, slots are labelled by superset and position: `1a`, `1b`, `2a`, …
+
+## Program file
+
+**More → Export** saves the program (slots with their exercises, and splits) as JSON; **Import** replaces the whole program with a file.
+Ids are any unique strings; split and superset ids and exercise details may be left out, so the file can also be written by hand:
+
+```json
+{
+  "format": "gym_tracker/program",
+  "version": 1,
+  "slots": [
+    {
+      "id": "quads",
+      "name": "Squat / quads",
+      "exercises": [
+        { "id": "leg-press", "name": "Leg press", "details": "Seat 5" },
+        { "id": "hack-squat", "name": "Hack squat" }
+      ]
+    }
+  ],
+  "splits": [
+    { "description": "Legs", "supersets": [{ "slotIds": ["quads"] }] }
+  ]
+}
+```
 
 ## Develop
 

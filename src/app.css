@@ -136,7 +136,8 @@ nav a.active { color: var(--primary); }
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: calc(72px + env(safe-area-inset-bottom));
+  top: calc(12px + env(safe-area-inset-top));
+  z-index: 30;
   max-width: 536px;
   margin: 0 auto;
   display: flex;
@@ -151,3 +152,89 @@ nav a.active { color: var(--primary); }
 .toast span { flex: 1; }
 .toast .link { color: var(--bg); text-decoration: underline; }
 .toast.error { background: var(--danger); color: #fff; }
+
+/* --- gym tracker ------------------------------------------------------------ */
+
+textarea {
+  font: inherit;
+  font-size: 1rem;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  resize: vertical;
+}
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field + .field { margin-top: 12px; }
+.field > span { font-size: 0.88rem; font-weight: 600; color: var(--muted); }
+.field input { width: 100%; }
+
+.head { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.head h2 { margin: 0 auto 0 0; }
+
+.grow { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.sub { color: var(--muted); font-size: 0.88rem; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* tree */
+.tree { padding: 6px 6px 6px 0; }
+.tree-row { display: flex; align-items: stretch; padding-left: calc(var(--depth) * 18px); }
+.tree-row + .tree-row { border-top: 1px solid var(--border); }
+.tree-row .chev {
+  flex: 0 0 40px;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tree-row .node {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-weight: 400;
+  border-radius: 8px;
+}
+.tree-row .node:active { background: var(--secondary); }
+.tree-row .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tree-row .v { font-weight: 600; }
+.tree-row.top .v { font-size: 1.05rem; }
+.tree-row .more { color: var(--muted); }
+.tree.bucket { border-style: dashed; }
+.tree-row.add .v { color: var(--primary); }
+button.block { display: block; width: 100%; margin-bottom: 12px; }
+.tree-row.bucket .v { color: var(--muted); font-style: italic; }
+
+/* bottom sheet */
+.backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 0.35); z-index: 20; }
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 21;
+  max-width: 560px;
+  max-height: 85vh;
+  margin: 0 auto;
+  overflow-y: auto;
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 24px rgb(0 0 0 / 0.2);
+}
+.sheet .ctx { margin: 0 0 4px; }
+.sheet .group { margin-top: 12px; }
+.sheet .group > button, .sheet .group > select { flex: 1 1 0; }
+.sheet form.group:not(.row) > button { margin-top: 10px; width: 100%; }
