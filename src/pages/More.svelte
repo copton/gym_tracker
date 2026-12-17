@@ -5,7 +5,7 @@
   import { commit, replaceWorkouts, store } from '../lib/store.svelte';
   import { flash } from '../lib/toast.svelte';
   import type { ProgramData, Workout } from '../lib/types';
-  import { workoutsFromJson, workoutsToJson } from '../lib/workout';
+  import { listSome, missingFromProgram, workoutsFromJson, workoutsToJson } from '../lib/workout';
 
   let fileInput: HTMLInputElement;
   let workoutsInput: HTMLInputElement;
@@ -33,14 +33,22 @@
       flash(`Import failed: ${(e as Error).message}`, true);
       return;
     }
+    // Logged slots and exercises must stay in the program (retired at most), or the history would point nowhere.
+    const missing = missingFromProgram(data, store.workouts);
+    if (missing.length) {
+      flash(`Import refused: the file lacks ${listSome(missing)}, which workouts have logs of. Add what is missing to the file (retired if no longer used), or delete the workouts first.`, true);
+      return;
+    }
     const what = describe(data);
     if (!isEmpty && !confirm(`Replace the current program (${counts}) with the file (${what})?`)) return;
     if (await commit((d) => Object.assign(d, data))) flash(`Imported ${what}.`);
   }
 
-  async function clearProgram() {
-    if (!confirm(`Delete the whole program (${counts})? Export it first if you want to keep it.`)) return;
-    if (await commit((d) => Object.assign(d, emptyProgram()))) flash('Program deleted.');
+  /** Program and workouts together: workouts cannot outlive the program their logs refer to. */
+  async function clearAll() {
+    const what = store.workouts.length ? `the whole program (${counts}) and all workouts (${workoutCounts})` : `the whole program (${counts})`;
+    if (!confirm(`Delete ${what}? Export first if you want to keep anything.`)) return;
+    if ((await replaceWorkouts([])) && (await commit((d) => Object.assign(d, emptyProgram())))) flash('Everything deleted.');
   }
 
   const describeWorkouts = (list: Workout[]) => {
@@ -64,6 +72,11 @@
       list = workoutsFromJson(await file.text());
     } catch (e) {
       flash(`Import failed: ${(e as Error).message}`, true);
+      return;
+    }
+    const missing = missingFromProgram(store.data, list);
+    if (missing.length) {
+      flash(`Import refused: the workouts have logs of ${listSome(missing)}, which the program lacks. Import the matching program first.`, true);
       return;
     }
     const what = describeWorkouts(list);
@@ -90,10 +103,14 @@
     <button type="button" class="secondary" onclick={() => fileInput.click()}>Import</button>
     <input bind:this={fileInput} type="file" accept=".json,application/json" hidden onchange={importProgram} />
   </div>
-  <p class="hint">Importing replaces the whole program. Workouts are not touched.</p>
+  <p class="hint">
+    Importing replaces the whole program. Workouts are not touched, so the file must still have every slot and exercise
+    they have logs of.
+  </p>
   <div class="row">
-    <button type="button" class="secondary danger" disabled={isEmpty} onclick={clearProgram}>Delete program</button>
+    <button type="button" class="secondary danger" disabled={isEmpty && !store.workouts.length} onclick={clearAll}>Delete everything</button>
   </div>
+  <p class="hint">Deletes the program and all workouts, e.g. to start over from edited exports: import the program, then the workouts.</p>
 </section>
 
 <section class="card">
@@ -104,7 +121,7 @@
     <button type="button" class="secondary" onclick={() => workoutsInput.click()}>Import</button>
     <input bind:this={workoutsInput} type="file" accept=".json,application/json" hidden onchange={importWorkouts} />
   </div>
-  <p class="hint">Importing replaces all workouts. The program is not touched.</p>
+  <p class="hint">Importing replaces all workouts. The program is not touched, so it must have every slot and exercise they log.</p>
   <div class="row">
     <button type="button" class="secondary danger" disabled={!store.workouts.length} onclick={clearWorkouts}>Delete workouts</button>
   </div>

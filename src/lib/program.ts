@@ -102,15 +102,21 @@ export function allExercises(data: ProgramData): Exercise[] {
   return data.slots.flatMap((s) => s.exercises);
 }
 
+/** The exercises that can be done: not retired. */
+export function activeExercises(slot: Slot): Exercise[] {
+  return slot.exercises.filter((e) => !e.retired);
+}
+
 export function getPlacement(data: ProgramData, supersetId: string, slotId: string): Placement {
   const p = getSuperset(data, supersetId).superset.slots.find((p) => p.slotId === slotId);
   if (!p) throw gone('slot');
   return p;
 }
 
-/** The exercise to do for the slot at this place: the split's preference, else the slot's first exercise. */
+/** The exercise to do for the slot at this place: the split's preference, else the slot's first active exercise. */
 export function preferredExercise(slot: Slot, placement: Placement): Exercise | undefined {
-  return slot.exercises.find((e) => e.id === placement.exerciseId) ?? slot.exercises[0];
+  const active = activeExercises(slot);
+  return active.find((e) => e.id === placement.exerciseId) ?? active[0];
 }
 
 // --- usage ---------------------------------------------------------------------
@@ -136,10 +142,19 @@ export function slotPlaces(data: ProgramData, slotId: string): SlotPlace[] {
   return places;
 }
 
-/** Slots in no split, by name. */
+/** Slots in no split, by name; retired ones are not unused but retired. */
 export function unusedSlots(data: ProgramData): Slot[] {
   const used = new Set(data.splits.flatMap((s) => s.supersets.flatMap((ss) => ss.slots.map((p) => p.slotId))));
-  return byName(data.slots.filter((s) => !used.has(s.id)));
+  return byName(data.slots.filter((s) => !used.has(s.id) && !s.retired));
+}
+
+/** The Retired bucket: retired slots, and retired exercises of active slots, by name. */
+export function retiredItems(data: ProgramData): { slots: Slot[]; exercises: { exercise: Exercise; slot: Slot }[] } {
+  const exercises = data.slots
+    .filter((s) => !s.retired)
+    .flatMap((slot) => slot.exercises.filter((e) => e.retired).map((exercise) => ({ exercise, slot })));
+  exercises.sort((a, b) => a.exercise.name.localeCompare(b.exercise.name, undefined, { sensitivity: 'base' }));
+  return { slots: byName(data.slots.filter((s) => s.retired)), exercises };
 }
 
 /** Indices of the splits where this exercise is the one to do (preferred, or the slot's default). */
@@ -218,11 +233,31 @@ export function renameSlot(data: ProgramData, slotId: string, name: string): voi
   slot.name = checkName(data.slots, name, 'slot', slotId);
 }
 
-/** Removes the slot everywhere, with its exercises. */
+/** Take the slot out of every split. */
+function unplace(data: ProgramData, slotId: string): void {
+  for (const split of data.splits) for (const ss of split.supersets) ss.slots = ss.slots.filter((p) => p.slotId !== slotId);
+}
+
+/**
+ * Removes the slot everywhere, with its exercises. Only for slots without logs: the caller checks, since the
+ * program does not know the workouts.
+ */
 export function deleteSlot(data: ProgramData, slotId: string): void {
   getSlot(data, slotId);
-  for (const split of data.splits) for (const ss of split.supersets) ss.slots = ss.slots.filter((p) => p.slotId !== slotId);
+  unplace(data, slotId);
   data.slots = data.slots.filter((s) => s.id !== slotId);
+}
+
+/** Take the slot out of every split and into the Retired bucket, with its exercises. */
+export function retireSlot(data: ProgramData, slotId: string): void {
+  const slot = getSlot(data, slotId);
+  unplace(data, slotId);
+  slot.retired = true;
+}
+
+/** Back from retirement: into the Unused bucket, ready to be placed. */
+export function restoreSlot(data: ProgramData, slotId: string): void {
+  delete getSlot(data, slotId).retired;
 }
 
 /** One step up or down within its split, crossing into neighbouring supersets. */
@@ -241,6 +276,7 @@ export function stepSlot(data: ProgramData, supersetId: string, slotId: string, 
 export function placeSlot(data: ProgramData, slotId: string, from: string | null, to: string | null): void {
   const slot = getSlot(data, slotId);
   if (from === to) return;
+  if (slot.retired) throw new Error(`“${slot.name}” is retired. Restore it first.`);
   const source = from === null ? null : getSuperset(data, from);
   const k = source ? slotIndex(source.superset, slotId) : -1;
   if (source && k < 0) throw gone('slot');
@@ -261,7 +297,7 @@ export function setPreferred(data: ProgramData, supersetId: string, slotId: stri
     delete placement.exerciseId;
     return;
   }
-  if (!getSlot(data, slotId).exercises.some((e) => e.id === exerciseId)) throw gone('exercise');
+  if (!activeExercises(getSlot(data, slotId)).some((e) => e.id === exerciseId)) throw gone('exercise');
   placement.exerciseId = exerciseId;
 }
 
@@ -287,10 +323,22 @@ export function updateExercise(data: ProgramData, exerciseId: string, name: stri
   exercise.details = details.trim();
 }
 
+/** Only for exercises without logs: the caller checks, since the program does not know the workouts. */
 export function deleteExercise(data: ProgramData, exerciseId: string): void {
   const { slot, index } = getExercise(data, exerciseId);
   slot.exercises.splice(index, 1);
   forgetPreferred(data, exerciseId);
+}
+
+/** Into the Retired bucket. Splits that preferred it fall back to the slot's first active exercise. */
+export function retireExercise(data: ProgramData, exerciseId: string): void {
+  getExercise(data, exerciseId).exercise.retired = true;
+  forgetPreferred(data, exerciseId);
+}
+
+/** Back into its slot, at its old place in the list. */
+export function restoreExercise(data: ProgramData, exerciseId: string): void {
+  delete getExercise(data, exerciseId).exercise.retired;
 }
 
 export function stepExercise(data: ProgramData, exerciseId: string, by: number): void {
@@ -309,12 +357,19 @@ export function moveExercise(data: ProgramData, exerciseId: string, slotId: stri
   forgetPreferred(data, exerciseId);
 }
 
-/** `items` are the siblings the name must differ from; `within` names their container for the message. */
-function checkName(items: { id: string; name: string }[], name: string, what: string, exceptId?: string, within?: string): string {
+/**
+ * `items` are the siblings the name must differ from, retired ones included (a name means one thing in the history);
+ * `within` names their container for the message.
+ */
+function checkName(items: { id: string; name: string; retired?: boolean }[], name: string, what: string, exceptId?: string, within?: string): string {
   const n = name.trim();
   if (!n) throw new Error(`The ${what} needs a name.`);
-  if (nameTaken(items, n, exceptId)) {
-    throw new Error(`There is already ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} called “${n}”${within ? ` in “${within}”` : ''}.`);
+  const key = n.toLocaleLowerCase();
+  const clash = items.find((i) => i.id !== exceptId && i.name.trim().toLocaleLowerCase() === key);
+  if (clash) {
+    const where = within ? ` in “${within}”` : '';
+    if (clash.retired) throw new Error(`There is a retired ${what} called “${clash.name}”${where}. Restore it from the Retired bucket instead.`);
+    throw new Error(`There is already ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what} called “${n}”${where}.`);
   }
   return n;
 }
@@ -353,8 +408,11 @@ export function programFromJson(text: string): ProgramData {
       exercises: arr(o.exercises, `${at}.exercises`).map((y, j) => {
         const e = obj(y, `${at}.exercises[${j}]`);
         const ea = `${at}.exercises[${j}]`;
-        return { id: str(e.id, `${ea}.id`, true), name: str(e.name, `${ea}.name`, true), details: str(e.details ?? '', `${ea}.details`) };
+        const ex: Exercise = { id: str(e.id, `${ea}.id`, true), name: str(e.name, `${ea}.name`, true), details: str(e.details ?? '', `${ea}.details`) };
+        if (flag(e.retired, `${ea}.retired`)) ex.retired = true;
+        return ex;
       }),
+      ...(flag(o.retired, `${at}.retired`) ? { retired: true } : {}),
     };
   });
   unique(slots, 'slot');
@@ -392,14 +450,15 @@ export function programFromJson(text: string): ProgramData {
             const pa = `${at} ${positionLabel(j, k)}`;
             const p: Record<string, unknown> = typeof v === 'string' ? { slotId: v } : obj(v, pa);
             const slotId = ref(p.slotId, pa, slotIds, 'slot');
+            if (slotsById.get(slotId)!.retired) throw new Error(`${pa}: slot “${slotId}” is retired, so it cannot be in a split.`);
             if (seen.has(slotId)) throw new Error(`${pa}: slot “${slotId}” is already in this split.`);
             seen.add(slotId);
             if (p.exerciseId === undefined) return { slotId };
             const exerciseId = str(p.exerciseId, `${pa} exercise`, true);
             const slot = slotsById.get(slotId)!;
-            if (!slot.exercises.some((e) => e.id === exerciseId)) {
-              throw new Error(`${pa}: exercise “${exerciseId}” is not in slot “${slot.name}”.`);
-            }
+            const ex = slot.exercises.find((e) => e.id === exerciseId);
+            if (!ex) throw new Error(`${pa}: exercise “${exerciseId}” is not in slot “${slot.name}”.`);
+            if (ex.retired) throw new Error(`${pa}: exercise “${exerciseId}” is retired, so it cannot be preferred.`);
             return { slotId, exerciseId };
           }),
         };
@@ -426,6 +485,13 @@ export function str(v: unknown, at: string, required = false): string {
   if (typeof v !== 'string') throw new Error(`${at}: expected text.`);
   if (required && !v.trim()) throw new Error(`${at}: must not be empty.`);
   return v.trim();
+}
+
+/** An optional true/false; absent is false. */
+function flag(v: unknown, at: string): boolean {
+  if (v === undefined) return false;
+  if (typeof v !== 'boolean') throw new Error(`${at}: expected true or false.`);
+  return v;
 }
 
 function ref(v: unknown, at: string, known: Set<string>, what: string): string {

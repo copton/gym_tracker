@@ -21,12 +21,22 @@ The **Program** tab shows the program as one tree that you can expand and collap
 The **Unused** bucket at the bottom holds slots that are in no split. *Remove from superset* puts a slot there
 (if no other split has it) without losing it; deleting a split or superset leaves its slots there too.
 There is no bucket for exercises: an exercise is unused exactly when its slot is.
-Deleting a slot deletes its exercises; moving an exercise to another slot is there to correct mistakes.
+Moving an exercise to another slot is there to correct mistakes.
 
-Tap an item to edit it, add children, move it up/down, move it to another parent, or delete it.
+**Retire, don't delete.** Workouts refer to slots and exercises, so once one has a log it can only be *retired*,
+never deleted: every slot and exercise a log refers to stays in the program. A retired exercise can no longer be
+picked or preferred (splits that preferred it fall back to the slot's first active exercise); a retired slot is taken
+out of every split, with its exercises. Both wait in the **Retired** bucket at the bottom (closed by default), from
+where they can be restored: an exercise back into its slot, a slot into Unused. Their names stay taken.
+Slots and exercises without logs can also be deleted, e.g. after a mistake; deleting a slot deletes its exercises.
+Skipped slots don't count as logs. Splits and supersets can always be deleted, except the split of the workout in
+progress. To really delete something with logs: export both files, **More → Delete everything**, edit the files,
+then import the program and the workouts.
+
+Tap an item to edit it, add children, move it up/down, move it to another parent, retire or delete it.
 A slot with several exercises has an **Exercise per split** picker; an exercise tapped inside a split offers
 **Prefer in split …**. The preference moves with the slot within the program and is dropped when the slot leaves the
-split or the exercise is deleted or moved to another slot.
+split or the exercise is retired, deleted or moved to another slot.
 Within a split, slots are labelled by superset and position: `1a`, `1b`, `2a`, …
 
 ## Workouts
@@ -54,6 +64,9 @@ several per day. Logs keep their own copy of slot and exercise names, so they re
 
 **More → Export** saves the program (slots with their exercises, and splits) as JSON; **Import** replaces the whole program with a file.
 Ids are any unique strings; split and superset ids and exercise details may be left out, so the file can also be written by hand.
+Keep slot and exercise ids when editing an export: workouts refer to them. A slot or exercise may have
+`"retired": true`; a retired slot cannot be in a split, and a retired exercise cannot be preferred.
+While there are workouts, a program file that lacks a slot or exercise they have logs of is refused.
 A slot in a superset is either `{ "slotId": …, "exerciseId": … }` (the exercise preferred in that split, optional) or just its id:
 
 ```json
@@ -79,7 +92,8 @@ A slot in a superset is either `{ "slotId": …, "exerciseId": … }` (the exerc
 ## Workouts file
 
 **More → Workouts → Export / Import** saves or replaces all workouts. It is a separate file from the program:
-importing a program never touches the workouts, and the other way round.
+importing a program never touches the workouts, and the other way round. A workouts file whose logs refer to a slot
+or exercise the program lacks is refused: import the matching program first.
 
 ```json
 {

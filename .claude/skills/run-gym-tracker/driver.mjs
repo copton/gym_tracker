@@ -119,8 +119,8 @@ const commands = {
 async function importFile(nth, file, then) {
   await page.goto(new URL('#more', BASE).href);
   await page.locator('input[type=file]').nth(nth).setInputFiles(resolve(file));
-  await page.waitForSelector('text=/Imported|Import failed/');
-  console.log(norm(await page.locator('text=/Imported|Import failed/').first().innerText()));
+  await page.waitForSelector('text=/Imported|Import failed|Import refused/');
+  console.log(norm(await page.locator('text=/Imported|Import failed|Import refused/').first().innerText()));
   await page.goto(new URL(then, BASE).href);
 }
 

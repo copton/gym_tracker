@@ -3,7 +3,7 @@
   import * as P from '../lib/program';
   import { addWorkout, commitWorkout, removeWorkout, store } from '../lib/store.svelte';
   import { flash } from '../lib/toast.svelte';
-  import type { Workout } from '../lib/types';
+  import type { Placement, Workout } from '../lib/types';
   import * as W from '../lib/workout';
 
   const open = $derived(W.openWorkout(store.workouts));
@@ -48,12 +48,12 @@
   }
 
   /** What a slot row says under its name. */
-  function slotLine(w: Workout, slotId: string, exerciseId: string | undefined): { text: string; state: 'logged' | 'skipped' | 'todo' } {
+  function slotLine(w: Workout, slotId: string, placement: Placement): { text: string; state: 'logged' | 'skipped' | 'todo' } {
     const log = W.logOf(w, slotId);
     if (log) return { text: `${log.exerciseName} · ${W.logSummary(log)}`, state: 'logged' };
     if (W.isSkipped(w, slotId)) return { text: 'Skipped', state: 'skipped' };
     const slot = slots.get(slotId);
-    const ex = slot?.exercises.find((e) => e.id === exerciseId) ?? slot?.exercises[0];
+    const ex = slot && P.preferredExercise(slot, placement);
     if (!ex) return { text: 'No exercises yet', state: 'todo' };
     const last = W.lastLog(store.workouts, ex.id);
     return { text: last ? `${ex.name} · last ${W.logSummary(last.log)}` : ex.name, state: 'todo' };
@@ -102,7 +102,7 @@
           {#each ss.slots as p, k (p.slotId)}
             {@const slot = slots.get(p.slotId)}
             {#if slot}
-              {@const line = slotLine(w, slot.id, p.exerciseId)}
+              {@const line = slotLine(w, slot.id, p)}
               <button type="button" class="slot {line.state}" onclick={() => (selected = slot.id)}>
                 <span class="t">{P.positionLabel(j, k)}</span>
                 <span class="grow">

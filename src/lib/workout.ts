@@ -95,6 +95,49 @@ export function workoutSlotIds(data: ProgramData, w: Workout): string[] {
   return split ? split.supersets.flatMap((ss) => ss.slots.map((p) => p.slotId)) : [];
 }
 
+// --- links to the program -------------------------------------------------------------
+// Every slot and exercise a log refers to exists in the program, retired or not. Those with logs can only be
+// retired; those without can be deleted. Skipped slots do not count: finishing marks every unlogged slot skipped.
+
+/** Number of logs per exercise id and per slot id (the slot it was logged in), across all workouts. */
+export function logCounts(workouts: Workout[]): { exercises: Map<string, number>; slots: Map<string, number> } {
+  const exercises = new Map<string, number>();
+  const slots = new Map<string, number>();
+  for (const w of workouts) {
+    for (const l of w.logs) {
+      exercises.set(l.exerciseId, (exercises.get(l.exerciseId) ?? 0) + 1);
+      slots.set(l.slotId, (slots.get(l.slotId) ?? 0) + 1);
+    }
+  }
+  return { exercises, slots };
+}
+
+/** Logs that keep a slot from being deleted: logged in it, or of one of its exercises. */
+export function slotLogCount(data: ProgramData, workouts: Workout[], slotId: string): number {
+  const ids = new Set(data.slots.find((s) => s.id === slotId)?.exercises.map((e) => e.id));
+  return workouts.reduce((n, w) => n + w.logs.filter((l) => l.slotId === slotId || ids.has(l.exerciseId)).length, 0);
+}
+
+/** What the workouts refer to but the program lacks, e.g. “Cable” (Row), for an error message. Empty when all is there. */
+export function missingFromProgram(data: ProgramData, workouts: Workout[]): string[] {
+  const slots = new Set(data.slots.map((s) => s.id));
+  const exercises = new Set(data.slots.flatMap((s) => s.exercises.map((e) => e.id)));
+  const missing = new Set<string>();
+  for (const w of workouts) {
+    for (const l of w.logs) {
+      if (!slots.has(l.slotId)) missing.add(`slot “${l.slotName}”`);
+      if (!exercises.has(l.exerciseId)) missing.add(`exercise “${l.exerciseName}” (${l.slotName})`);
+    }
+  }
+  return [...missing];
+}
+
+/** "a, b, c and 4 more" */
+export function listSome(items: string[], max = 3): string {
+  const shown = items.slice(0, max).join(', ');
+  return items.length > max ? `${shown} and ${items.length - max} more` : shown;
+}
+
 // --- changes -----------------------------------------------------------------------
 // These mutate the workout in place and throw a user-facing Error before mutating anything when not allowed.
 

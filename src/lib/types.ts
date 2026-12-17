@@ -7,6 +7,11 @@ export interface Exercise {
   name: string;
   /** Free text: seat settings, machine number, cues, … */
   details: string;
+  /**
+   * No longer used, but kept because workouts may refer to it: it cannot be picked or preferred, and shows in the
+   * Retired bucket, from where it can be restored. Its name stays taken within its slot.
+   */
+  retired?: boolean;
 }
 
 /**
@@ -18,6 +23,8 @@ export interface Slot {
   id: string;
   name: string;
   exercises: Exercise[];
+  /** Like a retired exercise; a retired slot is in no split. Its exercises keep their own flag. */
+  retired?: boolean;
 }
 
 /**

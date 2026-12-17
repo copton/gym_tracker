@@ -110,6 +110,9 @@ Same as CI ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)).
   Workout rows are `.plan .slot` buttons (`click .plan .slot:has-text("Row")`); in the log sheet, `button:has-text("Add")`
   also matches the "↑ Add" result button, so target `.sheet form.row button[type=submit]` to add an exercise.
 - **Saving is async.** Right after a click that saves, `text` may show the old state: `eval new Promise(r => setTimeout(r, 200))` first.
+- **`tap` splits its path on `/`**, so a slot named "Squat / quads" cannot be tapped by path: use another slot, or
+  `click` a selector. The Retired bucket is closed by default; `click text=Expand all` opens it too
+  (`tap Retired / Cable`).
 - **Tree rows are hard to target with CSS:** labels repeat ("Cable" in several slots, a slot in several splits), and
   `:has-text("Row")` also matches "upright rows". Use `tap` with a label path.
 - **The sheet covers the tree.** `press Escape` (or `click text=Done`) before tapping the next row.

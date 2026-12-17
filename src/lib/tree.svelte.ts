@@ -9,7 +9,9 @@ export type TreeNode =
   | { kind: 'slot'; slotId: string; supersetId: string | null }
   /** supersetId: the place of its slot it was opened from (null: the Unused bucket), for that split's preference. */
   | { kind: 'exercise'; exerciseId: string; supersetId: string | null }
-  | { kind: 'unusedSlots' };
+  | { kind: 'unusedSlots' }
+  /** The Retired bucket. Retired slots and exercises are nodes with supersetId null. */
+  | { kind: 'retired' };
 
 /** Expand/collapse keys of the tree's branches. */
 export const keys = {
@@ -17,6 +19,8 @@ export const keys = {
   superset: (id: string) => `ss:${id}`,
   slot: (supersetId: string | null, slotId: string) => `sl:${supersetId ?? ''}:${slotId}`,
   unusedSlots: 'unused',
+  /** The Retired bucket starts closed, so its key is in the set while it is open (the others: while collapsed). */
+  retiredOpen: 'retired:open',
 };
 
 const STORAGE_KEY = 'gym_tracker.collapsed';
@@ -46,6 +50,7 @@ export function toggle(key: string): void {
 
 export function expandAll(): void {
   collapsed.clear();
+  collapsed.add(keys.retiredOpen);
 }
 
 /** Collapse every branch of the tree. */

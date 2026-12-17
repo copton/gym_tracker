@@ -52,14 +52,20 @@
     if (logged) {
       ({ exerciseId, weight, reps, sets, result } = logged);
     } else if (slot) {
-      exerciseId = (place ? P.preferredExercise(slot, place.placement) : slot.exercises[0])?.id ?? '';
+      exerciseId = (place ? P.preferredExercise(slot, place.placement) : P.activeExercises(slot)[0])?.id ?? '';
       if (exerciseId) fillFromLast(exerciseId);
     }
   });
 
-  const exercise = $derived(slot?.exercises.find((e) => e.id === exerciseId));
-  /** An exercise logged earlier that has since been deleted or moved out of the slot. */
-  const formerExercise = $derived(logged && !slot?.exercises.some((e) => e.id === logged.exerciseId) ? logged : undefined);
+  /** The exercises to pick from: retired ones cannot be done any more. */
+  const choices = $derived(slot ? P.activeExercises(slot) : []);
+  const exercise = $derived(choices.find((e) => e.id === exerciseId));
+  /** The exercise logged here earlier, if it has since been retired or moved to another slot: still shown. */
+  const formerExercise = $derived.by(() => {
+    if (!logged || choices.some((e) => e.id === logged.exerciseId)) return undefined;
+    const retired = store.data.slots.some((s) => s.exercises.some((e) => e.id === logged.exerciseId && e.retired));
+    return { id: logged.exerciseId, label: `${logged.exerciseName} (${retired ? 'retired' : 'no longer in this slot'})`, name: logged.exerciseName };
+  });
   const preferredId = $derived(slot && place ? P.preferredExercise(slot, place.placement)?.id : undefined);
   const last = $derived(exerciseId ? W.lastLog(store.workouts, exerciseId) : undefined);
 
@@ -74,7 +80,7 @@
 
   async function save() {
     const s = slot;
-    const name = exercise?.name ?? formerExercise?.exerciseName;
+    const name = exercise?.name ?? formerExercise?.name;
     if (!s || !name) return;
     const log = { slotId, slotName: s.name, exerciseId, exerciseName: name, weight, reps: reps ?? NaN, sets: sets ?? NaN, result };
     if (await commitWorkout(workoutId, (w) => W.setLog(w, log))) close();
@@ -114,15 +120,15 @@
     </p>
 
     <form class="group" onsubmit={(e) => { e.preventDefault(); save(); }}>
-      {#if slot.exercises.length || formerExercise}
+      {#if choices.length || formerExercise}
         <label class="field">
           <span>Exercise</span>
           <select value={exerciseId} onchange={(e) => pick(e.currentTarget.value)}>
-            {#each slot.exercises as ex (ex.id)}
-              <option value={ex.id}>{ex.id === preferredId && slot.exercises.length > 1 ? '★ ' : ''}{ex.name}</option>
+            {#each choices as ex (ex.id)}
+              <option value={ex.id}>{ex.id === preferredId && choices.length > 1 ? '★ ' : ''}{ex.name}</option>
             {/each}
             {#if formerExercise}
-              <option value={formerExercise.exerciseId}>{formerExercise.exerciseName} (no longer in this slot)</option>
+              <option value={formerExercise.id}>{formerExercise.label}</option>
             {/if}
           </select>
         </label>

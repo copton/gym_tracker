@@ -2,8 +2,10 @@
   import { untrack } from 'svelte';
   import * as P from '../lib/program';
   import { commit, store } from '../lib/store.svelte';
+  import { flash } from '../lib/toast.svelte';
   import { reveal, type TreeNode } from '../lib/tree.svelte';
   import type { ProgramData } from '../lib/types';
+  import * as W from '../lib/workout';
 
   let props: { node: TreeNode; onclose: () => void } = $props();
 
@@ -41,6 +43,7 @@
       }
       case 'slot': {
         const slot = P.getSlot(d, n.slotId);
+        if (slot.retired) return { title: slot.name, context: ['Retired: kept for its history, no longer used'], up: null, down: null };
         if (n.supersetId === null) return { title: slot.name, context: ['Unused: in no split'], up: null, down: null };
         const { split, splitIndex, superset, index: j } = P.getSuperset(d, n.supersetId);
         const k = P.slotIndex(superset, slot.id);
@@ -58,7 +61,10 @@
       }
       case 'exercise': {
         const { exercise, slot, index } = P.getExercise(d, n.exerciseId);
-        const preferred = slot.exercises.length > 1 ? P.preferredIn(d, exercise.id) : [];
+        if (exercise.retired || slot.retired) {
+          return { title: exercise.name, context: [`In “${slot.name}”`, 'Retired: kept for its history, no longer used'], up: null, down: null };
+        }
+        const preferred = P.activeExercises(slot).length > 1 ? P.preferredIn(d, exercise.id) : [];
         return {
           title: exercise.name,
           context: [`In “${slot.name}”`, ...(preferred.length ? [`Preferred in split ${preferred.map(letter).join(', ')}`] : [])],
@@ -73,8 +79,32 @@
           up: null,
           down: null,
         };
+      case 'retired':
+        return {
+          title: 'Retired',
+          context: [
+            'Slots and exercises that are no longer used. Ones with logs can only be retired, never deleted, so their history stays complete. Restore one to use it again.',
+          ],
+          up: null,
+          down: null,
+        };
     }
   }
+
+  /** A retired item, or an exercise of a retired slot: it can only be restored or deleted. */
+  const isRetired = $derived.by(() => {
+    const n = node;
+    try {
+      if (n.kind === 'slot') return !!P.getSlot(store.data, n.slotId).retired;
+      if (n.kind === 'exercise') {
+        const { exercise, slot } = P.getExercise(store.data, n.exerciseId);
+        return !!(exercise.retired || slot.retired);
+      }
+    } catch {
+      /* gone */
+    }
+    return false;
+  });
 
   const view: View | null = $derived.by(() => {
     try {
@@ -158,6 +188,7 @@
   const moveGroups: Group[] = $derived.by(() => {
     const d = store.data;
     const n = node;
+    if (isRetired) return [];
     switch (n.kind) {
       case 'superset':
         return [{ options: d.splits.map((s, i) => ({ value: s.id, label: `Split ${letter(i)}`, disabled: s.supersets.some((ss) => ss.id === n.supersetId) })) }];
@@ -179,7 +210,7 @@
       case 'exercise': {
         const { exercise } = P.getExercise(d, n.exerciseId);
         // Not its own slot, nor one that already has an exercise of that name.
-        const slots = P.byName(d.slots).map((s) => ({ value: s.id, label: s.name, disabled: P.nameTaken(s.exercises, exercise.name) }));
+        const slots = P.byName(d.slots.filter((s) => !s.retired)).map((s) => ({ value: s.id, label: s.name, disabled: P.nameTaken(s.exercises, exercise.name) }));
         return [{ label: 'Slots', options: slots }];
       }
       default:
@@ -225,7 +256,7 @@
     if (n.kind === 'superset') {
       const inSplit = new Set(d.splits.find((s) => s.supersets.some((ss) => ss.id === n.supersetId))?.supersets.flatMap((ss) => ss.slots.map((p) => p.slotId)));
       const unused = new Set(P.unusedSlots(d).map((s) => s.id));
-      return [{ options: P.byName(d.slots).map((s) => ({ value: s.id, label: s.name + (unused.has(s.id) ? ' (unused)' : ''), disabled: inSplit.has(s.id) })) }];
+      return [{ options: P.byName(d.slots.filter((s) => !s.retired)).map((s) => ({ value: s.id, label: s.name + (unused.has(s.id) ? ' (unused)' : ''), disabled: inSplit.has(s.id) })) }];
     }
     return [];
   });
@@ -268,8 +299,9 @@
     if (n.kind !== 'slot') return null;
     try {
       const slot = P.getSlot(store.data, n.slotId);
-      if (slot.exercises.length < 2) return null;
-      return { slot, places: P.slotPlaces(store.data, slot.id) };
+      const exercises = P.activeExercises(slot);
+      if (exercises.length < 2) return null;
+      return { slot, exercises, places: P.slotPlaces(store.data, slot.id) };
     } catch {
       return null;
     }
@@ -282,7 +314,7 @@
     try {
       const { slot } = P.getExercise(store.data, n.exerciseId);
       const placement = P.getPlacement(store.data, n.supersetId, slot.id);
-      if (slot.exercises.length < 2 || P.preferredExercise(slot, placement)?.id === n.exerciseId) return null;
+      if (isRetired || P.activeExercises(slot).length < 2 || P.preferredExercise(slot, placement)?.id === n.exerciseId) return null;
       return { supersetId: n.supersetId, slotId: slot.id, exerciseId: n.exerciseId, split: P.getSuperset(store.data, n.supersetId).splitIndex };
     } catch {
       return null;
@@ -293,7 +325,71 @@
     commit((d) => P.setPreferred(d, supersetId, slotId, exerciseId));
   }
 
-  // --- delete -------------------------------------------------------------------
+  // --- retire, restore, delete -------------------------------------------------------
+  // Slots and exercises with logs can only be retired, so the history keeps pointing at something.
+  // Those without logs can also be deleted. A split can be deleted unless a workout is in progress on it.
+
+  /** Logs that keep this slot or exercise from being deleted. */
+  const logs = $derived.by(() => {
+    const n = node;
+    if (n.kind === 'exercise') return W.logCounts(store.workouts).exercises.get(n.exerciseId) ?? 0;
+    if (n.kind === 'slot') return W.slotLogCount(store.data, store.workouts, n.slotId);
+    return 0;
+  });
+
+  const inWorkout = $derived(node.kind === 'split' && W.openWorkout(store.workouts)?.splitId === node.splitId);
+
+  /** Splits that explicitly prefer the exercise and will fall back to another one, e.g. " Split A will fall back to “Cable”." */
+  function fallbackNote(d: ProgramData, exerciseId: string): string {
+    const { slot } = P.getExercise(d, exerciseId);
+    const splits = P.slotPlaces(d, slot.id).filter((p) => p.placement.exerciseId === exerciseId);
+    const fallback = P.activeExercises(slot).find((e) => e.id !== exerciseId);
+    return splits.length && fallback ? ` Split ${splits.map((p) => letter(p.split)).join(', ')} will fall back to “${fallback.name}”.` : '';
+  }
+
+  /** " from split A, B", or "" when the slot is in no split. */
+  function splitsOf(d: ProgramData, slotId: string): string {
+    const splits = [...new Set(P.slotPlaces(d, slotId).map((p) => letter(p.split)))];
+    return splits.length ? ` It is taken out of split ${splits.join(', ')}.` : '';
+  }
+
+  async function retire() {
+    const n = node;
+    const d = store.data;
+    const name = view?.title;
+    if (n.kind === 'exercise') {
+      if (!confirm(`Retire exercise “${name}”? It can no longer be picked; its logs stay.${fallbackNote(d, n.exerciseId)}`)) return;
+      if (!(await commit((d) => P.retireExercise(d, n.exerciseId)))) return;
+    } else if (n.kind === 'slot') {
+      if (!confirm(`Retire slot “${name}” with its exercises?${splitsOf(d, n.slotId)} Its logs stay.`)) return;
+      if (!(await commit((d) => P.retireSlot(d, n.slotId)))) return;
+    } else {
+      return;
+    }
+    flash(`Retired “${name}”. It is in the Retired bucket.`);
+    close();
+  }
+
+  async function restore() {
+    const n = node;
+    const name = view?.title;
+    const ok = await commit((d) => {
+      if (n.kind === 'slot') {
+        P.restoreSlot(d, n.slotId);
+        reveal(d, { kind: 'slot', slotId: n.slotId, supersetId: null });
+      }
+      if (n.kind === 'exercise') {
+        const { slot } = P.getExercise(d, n.exerciseId);
+        if (slot.retired) throw new Error(`Its slot “${slot.name}” is retired. Restore the slot.`);
+        P.restoreExercise(d, n.exerciseId);
+        reveal(d, { kind: 'slot', slotId: slot.id, supersetId: null });
+      }
+    });
+    if (ok) {
+      flash(n.kind === 'slot' ? `Restored “${name}”. It is in Unused, ready to be placed.` : `Restored “${name}”.`);
+      close();
+    }
+  }
 
   async function remove() {
     const n = node;
@@ -301,6 +397,7 @@
     let question = '';
     switch (n.kind) {
       case 'split':
+        if (inWorkout) return flash('A workout of this split is in progress. Finish or discard it first.', true);
         question = `Delete ${view?.title}? Its slots are kept; those in no other split move to Unused.`;
         break;
       case 'superset':
@@ -309,23 +406,17 @@
         }
         break;
       case 'slot': {
+        if (logs) return flash('This slot has logs: retire it instead.', true);
         const places = P.slotPlaces(d, n.slotId).length;
         const count = P.getSlot(d, n.slotId).exercises.length;
         const exercises = count ? ` and its ${count === 1 ? 'exercise' : `${count} exercises`}` : '';
-        question = `Delete slot “${view?.title}”${exercises}${places > 1 ? ` from all ${places} splits` : ''}?`;
+        question = `Delete slot “${view?.title}”${exercises}${places > 1 ? ` from all ${places} splits` : ''}? This cannot be undone.`;
         break;
       }
-      case 'exercise': {
-        // Splits that prefer it explicitly fall back to the slot's first remaining exercise.
-        const { slot } = P.getExercise(d, n.exerciseId);
-        const splits = P.slotPlaces(d, slot.id).filter((p) => p.placement.exerciseId === n.exerciseId);
-        const fallback = slot.exercises.find((e) => e.id !== n.exerciseId);
-        const note = splits.length && fallback
-          ? ` Split ${splits.map((p) => letter(p.split)).join(', ')} will fall back to “${fallback.name}”.`
-          : '';
-        question = `Delete exercise “${view?.title}”?${note}`;
+      case 'exercise':
+        if (logs) return flash('This exercise has logs: retire it instead.', true);
+        question = `Delete exercise “${view?.title}”? This cannot be undone.${fallbackNote(d, n.exerciseId)}`;
         break;
-      }
     }
     if (question && !confirm(question)) return;
     await commit((d) => {
@@ -387,7 +478,7 @@
         <button type="submit" class="secondary">Rename</button>
       </form>
       {#if prefs?.places.length}
-        {@const { slot, places } = prefs}
+        {@const { slot, exercises, places } = prefs}
         <div class="group">
           <p class="field-label">Exercise per split</p>
           {#each places as p (p.supersetId)}
@@ -395,12 +486,12 @@
               <span class="t">{letter(p.split)} · {P.positionLabel(p.superset, p.slot)}</span>
               <select value={p.placement.exerciseId ?? ''}
                 onchange={(e) => prefer(p.supersetId, slot.id, e.currentTarget.value || null)}>
-                <option value="">{slot.exercises[0].name} (default)</option>
-                {#each slot.exercises as ex (ex.id)}<option value={ex.id}>{ex.name}</option>{/each}
+                <option value="">{exercises[0].name} (default)</option>
+                {#each exercises as ex (ex.id)}<option value={ex.id}>{ex.name}</option>{/each}
               </select>
             </label>
           {/each}
-          <p class="hint">The default is the first exercise in the slot's list.</p>
+          <p class="hint">The default is the first active exercise in the slot's list.</p>
         </div>
       {/if}
     {:else if node.kind === 'exercise'}
@@ -437,7 +528,7 @@
       <div class="group row">
         <button type="button" class="secondary" onclick={() => addChild()}>+ Add superset</button>
       </div>
-    {:else if childWord[node.kind]}
+    {:else if childWord[node.kind] && !isRetired}
       <form class="group row" onsubmit={(e) => { e.preventDefault(); addChild(); }}>
         <input type="text" placeholder="New {childWord[node.kind]}" aria-label="New {childWord[node.kind]}" bind:value={newName} />
         <button type="submit" class="secondary" disabled={!newName.trim()}>Add</button>
@@ -454,10 +545,25 @@
       {#if placeCount === 1}<p class="hint">It is in no other split, so it moves to Unused.</p>{/if}
     {/if}
 
-    {#if node.kind !== 'unusedSlots'}
+    {#if node.kind === 'slot' || node.kind === 'exercise'}
       <div class="group row">
-        <button type="button" class="secondary danger" onclick={remove}>Delete {node.kind}{placeCount > 1 ? ' everywhere' : ''}</button>
+        {#if isRetired}
+          <button type="button" class="secondary" onclick={restore}>Restore</button>
+        {:else}
+          <button type="button" class="secondary" onclick={retire}>Retire {node.kind}</button>
+        {/if}
+        <button type="button" class="secondary danger" disabled={logs > 0} onclick={remove}>Delete {node.kind}</button>
       </div>
+      {#if logs}
+        <p class="hint">Has {logs} log{logs === 1 ? '' : 's'}, so it can only be retired, never deleted.</p>
+      {:else if !isRetired}
+        <p class="hint">Retire to keep it out of the way; it can be restored. Delete is for mistakes: it has no logs yet.</p>
+      {/if}
+    {:else if node.kind === 'split' || node.kind === 'superset'}
+      <div class="group row">
+        <button type="button" class="secondary danger" disabled={inWorkout} onclick={remove}>Delete {node.kind}</button>
+      </div>
+      {#if inWorkout}<p class="hint">A workout of this split is in progress. Finish or discard it first.</p>{/if}
     {/if}
   {/if}
 </div>

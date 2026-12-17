@@ -19,6 +19,11 @@ import {
   programFromJson,
   programToJson,
   renameSlot,
+  restoreExercise,
+  restoreSlot,
+  retiredItems,
+  retireExercise,
+  retireSlot,
   setPreferred,
   stepExercise,
   stepSlot,
@@ -334,5 +339,65 @@ describe('import / export', () => {
     expect(edit((j) => (j.slots[1].name = 'squat / QUADS'))).toThrow(/Duplicate slot name/);
     expect(edit((j) => (j.splits[1].id = 'A'))).toThrow(/duplicate id “A”/);
     expect(edit((j) => delete j.slots[0].exercises)).toThrow(/slots\[0\]\.exercises: expected a list/);
+  });
+});
+
+describe('retiring', () => {
+  it('takes an exercise out of use, falling back to the next active one, and restores it', () => {
+    const d = sample();
+    setPreferred(d, 'A1', 'quads', 'hs');
+    retireExercise(d, 'hs');
+    const place = d.splits[0].supersets[0].slots[0];
+    expect(place.exerciseId).toBeUndefined();
+    expect(preferredExercise(d.slots[0], place)?.id).toBe('lp');
+    retireExercise(d, 'lp');
+    expect(preferredExercise(d.slots[0], place)).toBeUndefined();
+    expect(() => setPreferred(d, 'A1', 'quads', 'lp')).toThrow(/no longer exists/);
+    expect(retiredItems(d).exercises.map((x) => x.exercise.name)).toEqual(['Hack squat', 'Leg press']);
+    restoreExercise(d, 'lp');
+    expect(preferredExercise(d.slots[0], place)?.id).toBe('lp');
+    expect(d.slots[0].exercises[0]).not.toHaveProperty('retired');
+  });
+
+  it('takes a slot out of every split, out of Unused, and back into Unused', () => {
+    const d = sample();
+    placeSlot(d, 'quads', null, 'B1');
+    retireSlot(d, 'quads');
+    expect(ids(d.splits[0].supersets[0])).toEqual(['chest']);
+    expect(ids(d.splits[1].supersets[0])).toEqual([]);
+    expect(names(unusedSlots(d))).toEqual(['Calves']);
+    expect(names(retiredItems(d).slots)).toEqual(['Squat / quads']);
+    expect(() => placeSlot(d, 'quads', null, 'B1')).toThrow(/retired. Restore it first/);
+    restoreSlot(d, 'quads');
+    expect(names(unusedSlots(d))).toEqual(['Calves', 'Squat / quads']);
+    expect(retiredItems(d).slots).toEqual([]);
+  });
+
+  it('keeps retired names taken', () => {
+    const d = sample();
+    retireExercise(d, 'hs');
+    expect(() => createExercise(d, 'quads', 'hack SQUAT')).toThrow(/retired exercise called “Hack squat” in “Squat \/ quads”. Restore it/);
+    retireSlot(d, 'calves');
+    expect(() => createSlot(d, 'Calves')).toThrow(/retired slot called “Calves”/);
+  });
+
+  it('round-trips through the file, and a retired item cannot be in use there', () => {
+    const d = sample();
+    retireExercise(d, 'hs');
+    retireSlot(d, 'calves');
+    expect(programFromJson(programToJson(d))).toEqual(d);
+    const edit = (change: (j: any) => void) => {
+      const j = JSON.parse(programToJson(sample()));
+      change(j);
+      return () => programFromJson(JSON.stringify(j));
+    };
+    expect(edit((j) => (j.slots[0].retired = true))).toThrow(/split A 1a: slot “quads” is retired/);
+    expect(
+      edit((j) => {
+        j.slots[0].exercises[1].retired = true;
+        j.splits[0].supersets[0].slots[0] = { slotId: 'quads', exerciseId: 'hs' };
+      }),
+    ).toThrow(/exercise “hs” is retired, so it cannot be preferred/);
+    expect(edit((j) => (j.slots[2].retired = 'yes'))).toThrow(/retired: expected true or false/);
   });
 });

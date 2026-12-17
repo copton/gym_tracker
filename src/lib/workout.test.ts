@@ -5,11 +5,14 @@ import {
   finishWorkout,
   isDate,
   lastLog,
+  logCounts,
+  missingFromProgram,
   newWorkout,
   nextSplit,
   removeLog,
   setLog,
   setSkipped,
+  slotLogCount,
   workoutSlotIds,
   workoutsFromJson,
   workoutsToJson,
@@ -187,5 +190,35 @@ describe('workouts file', () => {
     expect(() => workoutsFromJson(file([workout('A', '2026-12-01', { logs: [log('quads', 'lp', { reps: -1 })] })]))).toThrow(/log 1: Reps/);
     expect(() => workoutsFromJson(file([workout('A', '2026-12-01', { logs: [log('quads', 'lp'), log('quads', 'hs')] })]))).toThrow(/logged twice/);
     expect(() => workoutsFromJson(file([workout('A', '2026-12-01', { status: 'open' }), workout('B', '2026-12-02', { status: 'open' })]))).toThrow(/More than one/);
+  });
+});
+
+describe('links to the program', () => {
+  const history = () => [
+    workout('A', '2026-12-01', { logs: [log('quads', 'lp'), log('chest', 'bp')], skippedSlots: ['calves'] }),
+    workout('C', '2026-12-03', { logs: [log('quads', 'lp')] }),
+  ];
+
+  it('counts logs per exercise and slot; skips do not count', () => {
+    const { exercises, slots } = logCounts(history());
+    expect(exercises.get('lp')).toBe(2);
+    expect(exercises.get('hs')).toBeUndefined();
+    expect(slots.get('chest')).toBe(1);
+    expect(slotLogCount(program(), history(), 'quads')).toBe(2);
+    expect(slotLogCount(program(), history(), 'calves')).toBe(0);
+  });
+
+  it('counts logs of a slot’s exercises, even ones logged in another slot', () => {
+    const d = program();
+    const moved = [workout('A', '2026-12-01', { logs: [log('chest', 'cr')] })]; // calf raise, once logged under chest
+    expect(slotLogCount(d, moved, 'calves')).toBe(1);
+  });
+
+  it('lists what the workouts refer to but the program lacks', () => {
+    expect(missingFromProgram(program(), history())).toEqual([]);
+    const d = program();
+    d.slots[0].exercises.splice(0, 1); // leg press gone
+    d.slots.splice(1, 1); // chest gone
+    expect(missingFromProgram(d, history())).toEqual(['exercise “lp” (quads)', 'slot “chest”', 'exercise “bp” (chest)']);
   });
 });

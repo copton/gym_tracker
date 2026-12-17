@@ -1,6 +1,6 @@
 <script lang="ts">
   import Sheet from '../components/Sheet.svelte';
-  import { addSplit, addSuperset, positionLabel, preferredExercise, splitLetter, unusedSlots } from '../lib/program';
+  import { activeExercises, addSplit, addSuperset, positionLabel, preferredExercise, retiredItems, splitLetter, unusedSlots } from '../lib/program';
   import { commit, store } from '../lib/store.svelte';
   import { collapseAll, collapsed, expandAll, keys, toggle, type TreeNode } from '../lib/tree.svelte';
   import type { Placement, Slot } from '../lib/types';
@@ -9,16 +9,21 @@
 
   const slots = $derived(new Map(store.data.slots.map((s) => [s.id, s])));
   const freeSlots = $derived(unusedSlots(store.data));
+  const retired = $derived(retiredItems(store.data));
+  const retiredCount = $derived(retired.slots.length + retired.exercises.length);
 
   const firstLine = (text: string) => text.split('\n')[0];
   /** The exercise to do here, when there is a choice: starred in the tree. */
   const starred = (slot: Slot, placement: Placement | null) =>
-    placement && slot.exercises.length > 1 ? preferredExercise(slot, placement)?.id : undefined;
+    placement && activeExercises(slot).length > 1 ? preferredExercise(slot, placement)?.id : undefined;
+  /** The exercises a slot shows: retired ones live in the Retired bucket, unless the whole slot is retired. */
+  const shown = (slot: Slot) => (slot.retired ? slot.exercises : activeExercises(slot));
   /** The starred exercise comes first. */
   function exerciseList(slot: Slot, star: string | undefined): string {
-    if (!slot.exercises.length) return 'no exercises';
-    const first = slot.exercises.filter((e) => e.id === star).map((e) => `★ ${e.name}`);
-    return [...first, ...slot.exercises.filter((e) => e.id !== star).map((e) => e.name)].join(' · ');
+    const list = shown(slot);
+    if (!list.length) return 'no exercises';
+    const first = list.filter((e) => e.id === star).map((e) => `★ ${e.name}`);
+    return [...first, ...list.filter((e) => e.id !== star).map((e) => e.name)].join(' · ');
   }
 
   async function newSplit() {
@@ -36,6 +41,8 @@
     depth: number;
     /** Expand/collapse key; leaves have none. */
     key?: string;
+    /** Whether the branch is open, when its key works the other way round (keys.retiredOpen). */
+    open?: boolean;
     node: TreeNode;
     label: string;
     sub?: string;
@@ -46,7 +53,7 @@
 </script>
 
 {#snippet row(r: Row)}
-  {@const open = r.key !== undefined && !collapsed.has(r.key)}
+  {@const open = r.open ?? (r.key !== undefined && !collapsed.has(r.key))}
   <div class="tree-row" class:bucket={r.bucket} class:top={r.depth === 0} style="--depth: {r.depth}">
     {#if r.key !== undefined}
       {@const key = r.key}
@@ -80,10 +87,10 @@
   {@render row({
     depth, key, tag, label: slot.name,
     node: { kind: 'slot', slotId: slot.id, supersetId },
-    sub: collapsed.has(key) || !slot.exercises.length ? exerciseList(slot, star) : undefined,
+    sub: collapsed.has(key) || !shown(slot).length ? exerciseList(slot, star) : undefined,
   })}
   {#if !collapsed.has(key)}
-    {#each slot.exercises as ex (ex.id)}
+    {#each shown(slot) as ex (ex.id)}
       {@render row({
         depth: depth + 1, label: ex.name, sub: firstLine(ex.details), star: ex.id === star,
         node: { kind: 'exercise', exerciseId: ex.id, supersetId },
@@ -97,7 +104,7 @@
     <button type="button" class="secondary" onclick={expandAll}>Expand all</button>
     <button type="button" class="secondary" onclick={() => collapseAll(store.data)}>Collapse all</button>
   </div>
-  <p class="hint">Tap an item to edit, add to, move or delete it. Slots in no split wait in the Unused bucket.</p>
+  <p class="hint">Tap an item to edit, add to, move, retire or delete it. Slots in no split wait in the Unused bucket.</p>
 </section>
 
 {#each store.data.splits as split, i (split.id)}
@@ -138,6 +145,28 @@
     {/each}
   {/if}
 </section>
+
+{#if retiredCount}
+  {@const open = collapsed.has(keys.retiredOpen)}
+  <section class="card tree bucket">
+    {@render row({
+      depth: 0, key: keys.retiredOpen, open, bucket: true, label: 'Retired',
+      sub: [
+        retired.slots.length ? `${retired.slots.length} slot${retired.slots.length === 1 ? '' : 's'}` : '',
+        retired.exercises.length ? `${retired.exercises.length} exercise${retired.exercises.length === 1 ? '' : 's'}` : '',
+      ].filter(Boolean).join(', ') + ' no longer used',
+      node: { kind: 'retired' },
+    })}
+    {#if open}
+      {#each retired.slots as slot (slot.id)}
+        {@render slotBranch(slot, null, null, 1)}
+      {/each}
+      {#each retired.exercises as { exercise, slot } (exercise.id)}
+        {@render row({ depth: 1, label: exercise.name, sub: `in “${slot.name}”`, node: { kind: 'exercise', exerciseId: exercise.id, supersetId: null } })}
+      {/each}
+    {/if}
+  </section>
+{/if}
 
 {#if selected}
   {#key selected}
