@@ -76,6 +76,12 @@ export function nextSplit(data: ProgramData, workouts: Workout[]): number | null
   return i < 0 ? 0 : (i + 1) % data.splits.length;
 }
 
+/** The finished workout that can be reopened: the latest one, as long as none is in progress. */
+export function reopenableWorkout(workouts: Workout[]): Workout | undefined {
+  if (openWorkout(workouts)) return undefined;
+  return byRecency(workouts).find((w) => w.status === 'finished');
+}
+
 /** The most recent log of this exercise in a finished workout, from any split. */
 export function lastLog(workouts: Workout[], exerciseId: string): { log: ExerciseLog; workout: Workout } | undefined {
   for (const workout of byRecency(workouts)) {
@@ -200,8 +206,19 @@ export function setSkipped(w: Workout, slotIds: string[], skip: boolean): void {
 
 /** Finish the workout: every slot of `slotIds` that was neither logged nor skipped counts as skipped. */
 export function finishWorkout(w: Workout, slotIds: string[]): void {
-  setSkipped(w, slotIds, true);
+  const pending = slotIds.filter((id) => !logOf(w, id) && !isSkipped(w, id));
+  setSkipped(w, pending, true);
+  w.autoSkippedSlots = pending;
   w.status = 'finished';
+}
+
+/** Back to in progress, as it was before finishing: slots skipped only by finishing are to do again. */
+export function reopenWorkout(w: Workout, workouts: Workout[]): void {
+  if (w.status !== 'finished') throw new Error('Only a finished workout can be reopened.');
+  if (openWorkout(workouts)) throw new Error('Another workout is in progress. Finish or discard it first.');
+  setSkipped(w, w.autoSkippedSlots ?? [], false);
+  delete w.autoSkippedSlots;
+  w.status = 'open';
 }
 
 // --- import / export -------------------------------------------------------------
@@ -263,6 +280,8 @@ export function checkWorkouts(list: unknown[]): Workout[] {
         throw new Error(`${la}: ${(e as Error).message}`);
       }
     });
+    const slotIds = (key: 'skippedSlots' | 'autoSkippedSlots') =>
+      arr(o[key] ?? [], `${at} ${key}`).map((s, k) => str(s, `${at} ${key}[${k}]`, true));
     return {
       id,
       date,
@@ -272,7 +291,8 @@ export function checkWorkouts(list: unknown[]): Workout[] {
       splitDescription: str(o.splitDescription ?? '', `${at} splitDescription`),
       status,
       logs,
-      skippedSlots: arr(o.skippedSlots ?? [], `${at} skippedSlots`).map((s, k) => str(s, `${at} skippedSlots[${k}]`, true)),
+      skippedSlots: slotIds('skippedSlots'),
+      ...(o.autoSkippedSlots !== undefined && { autoSkippedSlots: slotIds('autoSkippedSlots') }),
     };
   });
   if (workouts.filter((w) => w.status === 'open').length > 1) throw new Error('More than one workout is in progress.');

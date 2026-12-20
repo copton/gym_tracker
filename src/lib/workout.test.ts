@@ -10,6 +10,8 @@ import {
   newWorkout,
   nextSplit,
   removeLog,
+  reopenableWorkout,
+  reopenWorkout,
   setLog,
   setSkipped,
   slotLogCount,
@@ -164,6 +166,36 @@ describe('logging', () => {
     finishWorkout(w, workoutSlotIds(d, w));
     expect(w.status).toBe('finished');
     expect(w.skippedSlots).toEqual(['quads', 'calves']);
+  });
+
+  it('reopening restores the workout as it was before finishing', () => {
+    const d = program();
+    const w = newWorkout(d, 0, 'open');
+    setLog(w, log('chest', 'bp'));
+    setSkipped(w, ['calves'], true);
+    const before = structuredClone(w);
+    finishWorkout(w, workoutSlotIds(d, w));
+    const [stored] = workoutsFromJson(workoutsToJson([w]));
+    reopenWorkout(stored, [stored]);
+    expect(stored).toEqual(before); // quads to do again, calves still skipped
+  });
+
+  it('reopens only a finished workout, and only when none is in progress', () => {
+    const done = workout('A', '2026-12-01');
+    const open = workout('B', '2026-12-02', { status: 'open' });
+    const skipped = workout('B', '2026-12-02', { status: 'skipped' });
+    expect(() => reopenWorkout(done, [done, open])).toThrow(/in progress/);
+    expect(done.status).toBe('finished');
+    expect(() => reopenWorkout(skipped, [skipped])).toThrow(/Only a finished/);
+  });
+
+  it('offers the latest finished workout for reopening', () => {
+    const older = workout('A', '2026-12-01');
+    const newer = workout('B', '2026-12-03');
+    const skipped = workout('C', '2026-12-04', { status: 'skipped' });
+    expect(reopenableWorkout([newer, older, skipped])).toBe(newer);
+    expect(reopenableWorkout([newer, workout('C', '2026-12-05', { status: 'open' })])).toBeUndefined();
+    expect(reopenableWorkout([skipped])).toBeUndefined();
   });
 });
 

@@ -6,7 +6,7 @@
   import { StoredDataError, storeAllWorkouts, storeProgram } from './lib/db';
   import { emptyProgram } from './lib/program';
   import { initStore, store } from './lib/store.svelte';
-  import { toast } from './lib/toast.svelte';
+  import { toast, type ToastAction } from './lib/toast.svelte';
 
   const tabs = { workout: 'Workout', program: 'Program', more: 'More' } as const;
   type Tab = keyof typeof tabs;
@@ -34,6 +34,12 @@
     if (!confirm(`Delete the stored ${what} and start empty?`)) return;
     await (what === 'program' ? storeProgram(emptyProgram()) : storeAllWorkouts([]));
     location.reload();
+  }
+
+  /** Clears the message first: the action may show one of its own, e.g. why it failed. */
+  function runAction(action: ToastAction) {
+    toast.message = null;
+    action.run();
   }
 
   // Ask once to keep our data safe from storage eviction.
@@ -73,7 +79,7 @@
   <div class="toast" class:error={toast.message.error} role="status">
     <span>{toast.message.text}</span>
     {#if action}
-      <button type="button" class="link" onclick={() => { action.run(); toast.message = null; }}>{action.label}</button>
+      <button type="button" class="link" onclick={() => runAction(action)}>{action.label}</button>
     {/if}
     <button type="button" class="link" onclick={() => (toast.message = null)}>OK</button>
   </div>

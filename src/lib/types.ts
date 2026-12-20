@@ -100,4 +100,6 @@ export interface Workout {
   logs: ExerciseLog[];
   /** Slots skipped in this workout. Finishing adds every slot that was neither logged nor skipped. */
   skippedSlots: string[];
+  /** Those of skippedSlots that finishing added; reopening takes them back. Only in finished workouts. */
+  autoSkippedSlots?: string[];
 }

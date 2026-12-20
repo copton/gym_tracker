@@ -58,7 +58,8 @@ In a workout, the split's slots are listed by superset. Tap one, in any order, t
 
 A slot or a whole superset can be skipped. **Finish workout** ends it: slots neither logged nor skipped count as
 skipped. **Discard workout** deletes it, and its split is next again. One workout is open at a time, and there can be
-several per day. Logs keep their own copy of slot and exercise names, so they read right after the program changes.
+several per day. Finished by accident? **Reopen**, offered right after finishing and next to the latest finished workout
+under *Recent* (while no workout is open), puts it back in progress: slots skipped only by finishing are to do again. Logs keep their own copy of slot and exercise names, so they read right after the program changes.
 
 ## Program file
 
@@ -108,14 +109,15 @@ or exercise the program lacks is refused: import the matching program first.
         { "slotId": "quads", "slotName": "Squat / quads", "exerciseId": "leg-press", "exerciseName": "Leg press",
           "weight": "60 kg", "reps": 10, "sets": 3, "result": "add" }
       ],
-      "skippedSlots": ["row"]
+      "skippedSlots": ["row"],
+      "autoSkippedSlots": ["row"]
     }
   ]
 }
 ```
 
 `status` is `open` (in progress; at most one), `finished` or `skipped` (the whole split). `created` orders workouts
-on the same date.
+on the same date. `autoSkippedSlots` (optional) are the skipped slots that finishing added; reopening takes them back.
 
 ## Develop
 

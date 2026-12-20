@@ -9,6 +9,7 @@
   const open = $derived(W.openWorkout(store.workouts));
   const next = $derived(W.nextSplit(store.data, store.workouts));
   const recent = $derived(W.byRecency(store.workouts.filter((w) => w.status !== 'open')).slice(0, 5));
+  const reopenable = $derived(W.reopenableWorkout(store.workouts));
   const slots = $derived(new Map(store.data.slots.map((s) => [s.id, s])));
 
   /** The slot whose log sheet is open. */
@@ -30,7 +31,13 @@
   async function finish(w: Workout, pending: number) {
     if (pending && !confirm(`${plural(pending, 'slot')} not logged yet will count as skipped. Finish the workout?`)) return;
     const ids = W.workoutSlotIds(store.data, w);
-    if (await commitWorkout(w.id, (x) => W.finishWorkout(x, ids))) flash(`Split ${w.splitLetter} finished: ${plural(w.logs.length, 'exercise')} logged.`);
+    if (await commitWorkout(w.id, (x) => W.finishWorkout(x, ids))) {
+      flash(`Split ${w.splitLetter} finished: ${plural(w.logs.length, 'exercise')} logged.`, false, { label: 'Reopen', run: () => reopen(w.id) });
+    }
+  }
+
+  function reopen(id: string) {
+    commitWorkout(id, (x) => W.reopenWorkout(x, store.workouts));
   }
 
   async function discard(w: Workout) {
@@ -169,6 +176,9 @@
             <span class="sub">{W.formatDate(w.date)}</span>
           </span>
           <span class="t">{since(w.date)}</span>
+          {#if w.id === reopenable?.id}
+            <button type="button" class="link" onclick={() => reopen(w.id)}>Reopen</button>
+          {/if}
         </li>
       {/each}
     </ul>
